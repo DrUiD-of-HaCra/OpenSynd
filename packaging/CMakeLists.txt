@@ -17,52 +17,21 @@
 #  along with this program. If not, see <https://www.gnu.org/licenses/>. 
 # 
 
-# Note that headers are optional, and do not affect add_library, but they will not
-# show up in IDEs unless they are listed in add_library.
+# Keep the public README and attribution with installed builds.
+install( FILES "${CMAKE_SOURCE_DIR}/README" "${CMAKE_SOURCE_DIR}/AUTHORS"
+    "${CMAKE_SOURCE_DIR}/COPYING" DESTINATION . )
 
-if (APPLE)
-    set(MACOS_ASSETS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon/sword.icns" PARENT_SCOPE)
-
-    # MACOSX_PACKAGE_LOCATION doesn't seem to work -> assets are copied directly under Resources dir
-    #set_source_files_properties(${MACOS_ASSETS_ICON}
-    #    PROPERTIES MACOSX_PACKAGE_LOCATION "icon")
-    
-elseif (WIN32)
-    install (FILES "${CMAKE_CURRENT_SOURCE_DIR}/ChangeLog" DESTINATION .)
-    install (FILES "${CMAKE_CURRENT_SOURCE_DIR}/../README" DESTINATION .)
-    install (FILES "${CMAKE_CURRENT_SOURCE_DIR}/../AUTHORS" DESTINATION .)
-    install (FILES "${CMAKE_CURRENT_SOURCE_DIR}/../COPYING" DESTINATION .)
-    install (FILES "${CMAKE_CURRENT_SOURCE_DIR}/../INSTALL" DESTINATION .)
-
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../extern/png/lib/" DESTINATION .
-            FILES_MATCHING PATTERN "*.dll")
-
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../extern/sdl2/lib/${FREESYND_ARCH}/" DESTINATION .
-            FILES_MATCHING PATTERN "*.dll")
-
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../extern/SDL2_image/lib/${FREESYND_ARCH}/" DESTINATION .
-            FILES_MATCHING PATTERN "*.dll")
-
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../extern/SDL2_mixer/lib/${FREESYND_ARCH}/" DESTINATION .
-            FILES_MATCHING PATTERN "*.dll")
-else ()
-    # Linux
-    # Generate a changelog file
-    add_custom_command(
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ChangeLog"
-        COMMAND gzip -cn9 "${CMAKE_CURRENT_SOURCE_DIR}/ChangeLog" > "${CMAKE_CURRENT_BINARY_DIR}/changelog.gz"
-        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/changelog.gz"
-    )
-
-    add_custom_target(debian ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/changelog.gz")
-
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/changelog.gz"
-        DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-    )
-
-    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/debian/copyright"
-        DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-    )
-
-endif ()
-
+if ( APPLE )
+    set( MACOS_ASSETS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon/sword.icns" PARENT_SCOPE )
+elseif ( WIN32 )
+    foreach ( dependency sdl2 SDL2_image SDL2_mixer )
+        install( DIRECTORY "${CMAKE_SOURCE_DIR}/extern/${dependency}/lib/${FREESYND_ARCH}/"
+            DESTINATION . FILES_MATCHING PATTERN "*.dll" )
+    endforeach ( )
+    install( FILES "${CMAKE_SOURCE_DIR}/extern/SDL2_image/LICENSE.txt"
+        DESTINATION licenses RENAME SDL2_image-LICENSE.txt )
+    install( FILES "${CMAKE_SOURCE_DIR}/extern/SDL2_mixer/LICENSE.txt"
+        DESTINATION licenses RENAME SDL2_mixer-LICENSE.txt )
+    install( FILES "${CMAKE_SOURCE_DIR}/extern/SDL2_mixer/lib/x86/LICENSE.ogg-vorbis.txt"
+        DESTINATION licenses )
+endif ( )

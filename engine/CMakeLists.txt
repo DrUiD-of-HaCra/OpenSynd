@@ -21,64 +21,64 @@
 # show up in IDEs unless they are listed in add_library.
 
 set(HEADER_LIST
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/enginecommon.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/base_app.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/appcontext.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/config.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/system/system.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/cp437.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/dirtylist.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/font.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/fontmanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/logomanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/sprite.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/spritemanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/animationloader.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/animationmanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/tile.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/tilemanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/fstexture.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/gfx/animationplayer.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/sound/audio.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/sound/musicmanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/sound/sound.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/sound/soundmanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/io/keys.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/io/resources.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/menus/menu.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/menus/menumanager.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/menus/widget.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/menus/fliplayer.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/menus/flimenu.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/menus/logoutmenu.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/events/event.h"
-    "${Freesynd_SOURCE_DIR}/engine/include/fs-engine/events/default_events.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/enginecommon.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/base_app.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/appcontext.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/config.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/system/system.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/cp437.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/dirtylist.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/font.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/fontmanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/logomanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/sprite.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/spritemanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/animationloader.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/animationmanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/tile.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/tilemanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/fstexture.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/gfx/animationplayer.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/sound/audio.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/sound/musicmanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/sound/sound.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/sound/soundmanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/io/keys.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/io/resources.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/menus/menu.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/menus/menumanager.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/menus/widget.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/menus/fliplayer.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/menus/flimenu.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/menus/logoutmenu.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/events/event.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/events/default_events.h"
     )
 
 set(SOURCE_LIST
-    "${Freesynd_SOURCE_DIR}/engine/src/base_app.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/appcontext.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/system/system.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/dirtylist.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/font.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/fontmanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/sprite.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/spritemanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/animationloader.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/animationmanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/animationplayer.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/logomanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/tile.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/gfx/tilemanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/sound/audio.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/sound/musicmanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/sound/soundmanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/menus/menu.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/menus/menumanager.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/menus/widget.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/menus/fliplayer.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/menus/flimenu.cpp"
-    "${Freesynd_SOURCE_DIR}/engine/src/menus/logoutmenu.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/base_app.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/appcontext.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/system/system.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/dirtylist.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/font.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/fontmanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/sprite.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/spritemanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/animationloader.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/animationmanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/animationplayer.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/logomanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/tile.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/tilemanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/sound/audio.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/sound/musicmanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/sound/soundmanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/menus/menu.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/menus/menumanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/menus/widget.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/menus/fliplayer.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/menus/flimenu.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/menus/logoutmenu.cpp"
     )
 
 
@@ -87,7 +87,7 @@ find_package (CLI11 REQUIRED)
 find_package (utf8cpp REQUIRED)
 
 # This is the main library for this directory
-add_library(fs_engine ${SOURCE_LIST} ${HEADER_LIST})
+add_library(fs_engine ${SOURCE_LIST} ${HEADER_LIST} src/sound/voc.cpp)
 add_library(Freesynd::Engine ALIAS fs_engine)
 
 # We need this directory, and users of our library will need it too
@@ -115,11 +115,11 @@ if (USE_SYSTEM_SDL)
     endif ()
 
     add_library(fs_engine_sdl STATIC
-                  "${Freesynd_SOURCE_DIR}/engine/src/system/sdl/system_sdl.cpp"
-                  "${Freesynd_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.cpp"
+                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/system_sdl.cpp"
+                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.cpp"
 
-                  "${Freesynd_SOURCE_DIR}/engine/src/system/sdl/system_sdl.h"
-                  "${Freesynd_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.h"
+                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/system_sdl.h"
+                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.h"
                 )
     add_library(Freesynd::Engine::Sdl ALIAS fs_engine_sdl)
 
@@ -143,11 +143,11 @@ if (USE_SDL_MIXER)
     add_subdirectory(extern)
 
     add_library(fs_engine_sdlmixer STATIC
-                  "${Freesynd_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.cpp"
-                  "${Freesynd_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.cpp"
+                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.cpp"
+                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.cpp"
 
-                  "${Freesynd_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.h"
-                  "${Freesynd_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.h"
+                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.h"
+                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.h"
                 )
     add_library(Freesynd::Engine::SdlMixer ALIAS fs_engine_sdlmixer)
 

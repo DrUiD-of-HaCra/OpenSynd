@@ -52,7 +52,7 @@ if (APPLE AND "${SDL_INCLUDE_DIR}" MATCHES ".framework")
 endif()
 
 set(HEADERS
-    version.h
+	"${CMAKE_BINARY_DIR}/generated/version.h"
 	app.h
 	core/gamesession.h
 	core/gamecontroller.h
@@ -78,57 +78,65 @@ source_group(Menus REGULAR_EXPRESSION menus/*)
 source_group(Core REGULAR_EXPRESSION core/*)
 
 # When building for Mac, it will build as a Bundle
-add_executable (freesynd MACOSX_BUNDLE ${SOURCES} ${HEADERS})
+add_executable (opensynd MACOSX_BUNDLE ${SOURCES} ${HEADERS})
+target_include_directories(opensynd PRIVATE "${CMAKE_BINARY_DIR}/generated")
+if(WIN32)
+  file(GLOB FREESYND_RUNTIME_DLLS "${CMAKE_SOURCE_DIR}/extern/*/lib/${FREESYND_ARCH}/*.dll")
+  add_custom_command(TARGET opensynd POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FREESYND_RUNTIME_DLLS} "$<TARGET_FILE_DIR:opensynd>" VERBATIM)
+endif()
 
-target_link_libraries (freesynd PRIVATE freesynd_warnings Freesynd::Utils Freesynd::Engine Freesynd::Kernel)
+target_link_libraries (opensynd PRIVATE freesynd_warnings Freesynd::Utils Freesynd::Engine Freesynd::Kernel)
 
 # This option enables the calculation of the frame per second counter and
 # display
 option(FS_TRACK_FPS "Track FPS" OFF)
 
 if (FS_TRACK_FPS)
-    target_compile_definitions(freesynd PRIVATE "FS_TRACK_FPS")
+    target_compile_definitions(opensynd PRIVATE "FS_TRACK_FPS")
 endif()
 
 # We only define an install target if we're doing a release build.
 if (APPLE)
-    install (TARGETS freesynd BUNDLE DESTINATION .)
+    install (TARGETS opensynd BUNDLE DESTINATION .)
 
 	set(MACOS_ASSETS "${MACOS_ASSETS_ICON}")
-	target_sources(freesynd PUBLIC ${MACOS_ASSETS})
+	target_sources(opensynd PUBLIC ${MACOS_ASSETS})
 
 	# I use this custom command to copy the data folder under the Resources directy
 	# I can't make it work using MACOSX_PACKAGE_LOCATION source property
-	add_custom_command(TARGET freesynd POST_BUILD
+	add_custom_command(TARGET opensynd POST_BUILD
   						COMMAND ${CMAKE_COMMAND} -E copy_directory
 						"${CMAKE_SOURCE_DIR}/data"
-						"$<TARGET_FILE_DIR:freesynd>/../Resources") 
+						"$<TARGET_FILE_DIR:opensynd>/../Resources") 
 
 	# Remove files from what has been copied
-	add_custom_command(TARGET freesynd POST_BUILD
+	add_custom_command(TARGET opensynd POST_BUILD
 						COMMAND ${CMAKE_COMMAND} -E rm
-					  "$<TARGET_FILE_DIR:freesynd>/../Resources/CMakeLists.txt"
-					  "$<TARGET_FILE_DIR:freesynd>/../Resources/Freesynd.ini")
+					  "$<TARGET_FILE_DIR:opensynd>/../Resources/CMakeLists.txt"
+					  "$<TARGET_FILE_DIR:opensynd>/../Resources/Freesynd.ini")
 		
-	# Override certain properties to make the freesynd
+	# Override certain properties to make the opensynd
 	# executable into an application bundle for OS X.
-	set_target_properties (freesynd PROPERTIES
-		OUTPUT_NAME "FreeSynd"
+	set_target_properties (opensynd PROPERTIES
+		OUTPUT_NAME "OpenSynd"
 	#	MACOSX_BUNDLE true
-		MACOSX_BUNDLE_BUNDLE_NAME "FreeSynd"
+		MACOSX_BUNDLE_BUNDLE_NAME "OpenSynd"
 		MACOSX_BUNDLE_ICON_FILE "sword.icns"
-		MACOSX_BUNDLE_GUI_IDENTIFIER "com.freesynd.FreeSynd"
+		MACOSX_BUNDLE_GUI_IDENTIFIER "com.hacra.OpenSynd"
 		MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
 		MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-		MACOSX_BUNDLE_COPYRIGHT "© 2024 FreeSynd Team"
+		MACOSX_BUNDLE_COPYRIGHT "© 2024 FreeSynd Team; OpenSynd modifications by hacra"
 		RESOURCE "${MACOS_ASSETS}"
 	)
 	
 elseif (WIN32)
-    install (TARGETS freesynd DESTINATION .)
+    install (TARGETS opensynd DESTINATION .)
 else ()
     # We use the default installation directory
-    install (TARGETS freesynd DESTINATION ${CMAKE_INSTALL_FULL_BINDIR})
+    install (TARGETS opensynd DESTINATION ${CMAKE_INSTALL_FULL_BINDIR})
 endif ()
 
 
+
+# Preserve the inherited build target for existing build integrations.
+add_custom_target( freesynd DEPENDS opensynd )

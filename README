@@ -1,99 +1,78 @@
-# FreeSynd 0.9
-FreeSynd is a free, cross-platform reimplementation of engine for the classic
-Bullfrog game "Syndicate". For more information see:
-    http://freesynd.sourceforge.net/
+# OpenSynd
 
-## License information
-FreeSynd is released under the GNU General Public License, version 3.
-See the file "COPYING" for information on this license.
+OpenSynd is a free, open-source reimagining of the classic Bullfrog game
+Syndicate, built on FreeSynd 0.9 and developed by DrUiD-of-HaCra / hacra.
 
-Thanks to Tomasz Lis for some preliminary work on the level files. It is
-re-licensed under GNU General Public License, version 3.
+The goal is to preserve the character of Syndicate while making it more
+comfortable and immersive to play: modern controls, clearer feedback,
+richer lighting and a more responsive world. The immediate focus is the
+existing 2D game. Isometric 3D is a longer-term direction.
 
-Some code is based on "libsyndicate" library by Paul Chavent. It is
-re-licensed under GNU General Public License, version 3. The original license
-and code are located in svn under "libsyndicate".
+## Current stage
 
-The ConfigFile class is based on code from Richard J. Wagner. For License
-information, see comments in the files src/utils/configfile.*
+Development is being published in stages. This snapshot establishes
+OpenSynd's identity, a Windows x64 build and fixes for loading VOC audio.
+Further gameplay and visual changes will follow in later imports.
+This is an early development snapshot, not a finished release.
 
-Freesynd includes the following libraries:
-- UTF8-CPP, a library by Nemanja Trifunovic for handling UTF-8 string. It is freely available. See license in the utils/utf8.h and utils/utf8/*.h files.
-- EventManager, a library by Kainev for handling events. It is released under the MIT licence.
-- CRC++ is free to use and provided under a BSD license.
-- CLI11 library which is available under a 3-Clause BSD license.
+## Original game data
 
+You need your own original Syndicate game data. The GOG edition of
+Syndicate Plus is supported as a source of the base game's data.
+Original game assets are not included in this repository.
 
-## What's new in this release?
-See the file "ChangeLog".
+Use the SYNDICAT/DATA directory from your installation. This stage has
+been checked for startup and audio with GOG data; the full campaign and
+American Revolt are not yet verified.
 
-## Known issues with this release
-- Agent AI is partially operational.
-- PathFinding requires improvement (path smoothing)
-- Trains that moves North/South have a buggy display (it flickers)
-- Not all weapons correctly function.
-- Music volume is not modifiable
+## Authorship and AI assistance
 
-## Installing & running the game
-See the file "INSTALL" for information on how to install the game.
+OpenSynd is created and led by **DrUiD-of-HaCra / hacra**. Its creative
+direction, scope and development decisions are mine.
 
-## Running options
-Type "freesynd -h" to display the list of available arguments when starting the application.
- 
-## Commands
+The project is developed with AI assistance for programming, analysis
+and other development tasks. AI is a supporting tool: I retain full
+control and decision-making authority over the project, including what
+is implemented and accepted. Responsibility for its direction and
+published changes remains with me.
 
-### All menus
- * +/- : Increase/decrease sound volume
- * Shift '+' / Shift '-' : Increase/decrease music volume
+OpenSynd builds on the work of the FreeSynd team and its contributors.
+Their authorship and copyright notices are preserved in [AUTHORS](AUTHORS)
+and the source headers.
 
-### Mission Selection
- * 0     : Puts the selector on first mission.
- * Left  : Puts the selector on the next mission.
- * Right : Puts the selector on the previous mission.
- * Up / Down : Increase / decrease tax rate on selected country by 1%.
-           If control key is held while clicking with the mouse on the button , the rates will change by 10%.
-           (Rates above 30% will downgrade the population status to rebellious
-           and the mission will have to be played again. Rates below 30% will
-           upgrade the population status to "very happy".)
- * Page Up / Page Down : Increase / decrease tax rate on selected country by 10%.
- 
-### Agent Selection Menu
- * Right Click on agents number: (de-)activates agent
- * Right Click and drag selected weapon to required agent number to exchange
- 
-### In game
- * F1 - F8 : each key selects/deselects one item in the inventory.
-	Pressing CTRL-Fx to select a Medikit will apply Medikit on all selected agents
-	that own one.
-	Pressing CTRL-Fx to select an EnergyShield will select an Energy Shield on all selected agents
-	that own one.
- * F9  : Turns music on/off.
- * F10  : Turns game sounds on/off.
- * 1-4 : Numeric key selects the corresponding agent.
- * 0   : Key 0 selects all agents or selects only the leader.
- * Left,Right,Up,Down : Scrolls the map.
- * P   : Pauses Game
- * Ctrl + D           : Autodestruction of selected agent(s), if equipped
- with mod chest v2 or v3 will explode damaging everything nearby
- * Left Click on item in invetory : (de)selects, activates item
-	Left Click + CTRL to select a Medikit will apply Medikit on all selected agents
-	that own one.
- * Right Click on item in invetory : drops item from inventory to ground
- * Left Click on item on map : orders agent(s) to pickup
- * Left Click on vehicle : orders agent(s) to get inside or leave it,
- if already inside
- 
- 
- Experimental, these commands are added into execution queue:
- * Ctrl + Left Click  : Sets a waypoint for the selected agents.
- * Ctrl + Right Click  : Sets a target to shoot for the selected agents.
- 
- 
-### Debug Mode
- * Alt  : shows agents walk path, if over an object shows its id and major type
- * Shift : mouse coordinates are printed
+## Build and run on Windows
 
-## Contact
-If you find a bug or would like to help the development of FreeSynd, please 
-stop by the sourceforge project bug tracker, drop us an email or visit the
-forums.
+Requirements: Visual Studio with Desktop development with C++, a Windows
+SDK, the CMake tools for Windows component, and Python 3 on PATH.
+The build script installs Conan into a local environment and downloads
+the required dependencies. An Internet connection is needed on first build.
+
+```powershell
+.\build.ps1
+.\run.ps1 -GameData "C:\Games\Syndicate Plus\SYNDICAT\DATA" -SkipDataCheck
+```
+
+Replace the example path with your installation. `-SkipDataCheck` bypasses
+the inherited data checksum check, which can reject GOG files. It does
+not remove the requirement for original game data or verify every mission.
+
+The executable is `build/windows-x64-release/game/opensynd.exe`.
+The existing `freesynd.ini` and user/save configuration names are retained.
+For a Debug build, pass `-Configuration Debug` to both scripts.
+To build and run the automated tests, use `.\build.ps1 -Test`.
+Linux and macOS have not been tested for this snapshot.
+
+## License and credits
+
+OpenSynd retains the FreeSynd GPL license; see [COPYING](COPYING) and the
+individual source headers for the applicable terms. Third-party components
+retain their own licenses and notices.
+
+Additional inherited credits include Tomasz Lis for preliminary level-file
+work, Paul Chavent for libsyndicate, and Richard J. Wagner for ConfigFile.
+The FreeSynd base also uses UTF8-CPP, EventManager, CRC++, CLI11, SDL2,
+SDL2_image, SDL2_mixer, libpng and libADLMIDI.
+
+The unchanged FreeSynd 0.9 baseline is preserved under the Git tag
+`upstream/freesynd-0.9`. Syndicate and its original assets belong to their
+respective rights holders; OpenSynd is an independent fan project.

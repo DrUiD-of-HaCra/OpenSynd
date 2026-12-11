@@ -36,7 +36,7 @@ MainMenu::MainMenu(fs_eng::MenuManager * m):fs_eng::Menu(m, fs_game_menus::kMenu
 {
     isCachable_ = false;
     cursorOnShow_ = kMenuCursor;
-    addStatic(0, 40, fs_eng::kScreenWidth, "#MAIN_TITLE", FontManager::SIZE_4, false);
+    addStatic( 0, 40, fs_eng::kScreenWidth, "OPENSYND", FontManager::SIZE_4, false );
 
     int id = addOption(201, 130, 300, 25, "#MAIN_CONF", FontManager::SIZE_3, fs_game_menus::kMenuIdConf, true, false);
     registerHotKey(fs_eng::kKeyCode_F1, id);

@@ -48,11 +48,11 @@ int CliParam::parseCommandLine(int argc, char *argv[]) {
 
     std::string desc = "Specify the directory where to find the user.conf file.";
     #ifdef _WIN32
-    desc.append(" (default: freesynd.ini in the same folder as freesynd.exe)");
+    desc.append( " (default: %USERPROFILE%/.freesynd/user.conf; legacy folder retained by OpenSynd)" );
 #elif defined(__APPLE__)
-    desc.append(" (default: $HOME/Library/Application Support/FreeSynd/freesynd.ini)");
+    desc.append( " (default: $HOME/.freesynd/user.conf; legacy folder retained by OpenSynd)" );
 #else
-    desc.append(" (default: $HOME/.freesynd/freesynd.ini)");
+    desc.append( " (default: $HOME/.freesynd/user.conf; legacy folder retained by OpenSynd)" );
 #endif
     app.add_option("-u,--user", userConfPath_, desc)->option_text("<path>");
 
@@ -109,6 +109,7 @@ int BaseApp::run(int argc, char *argv[]) {
         LOG(Log::k_FLG_INFO, "Main", "main", ("----- Starting game loop"))
         res = run();
     } else {
+        res = 1;
         LOG(Log::k_FLG_INFO, "Main", "main", ("----- Initializing application failed"))
     }
 

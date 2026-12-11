@@ -1,0 +1,10 @@
+/build/
+/PackageOutput/
+/.vs/
+/.vscode/
+/CMakeUserPresets.json
+*.log
+*.tmp
+*.bak
+*.user
+.DS_Store

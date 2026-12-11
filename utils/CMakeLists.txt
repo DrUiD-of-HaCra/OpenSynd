@@ -21,25 +21,25 @@
 # show up in IDEs unless they are listed in add_library.
 
 set(HEADER_LIST
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/common.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/log/log.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/io/dernc.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/io/file.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/io/configfile.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/io/portablefile.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/io/formatversion.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/misc/singleton.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/misc/seqmodel.h"
-    "${Freesynd_SOURCE_DIR}/utils/include/fs-utils/misc/timer.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/common.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/log/log.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/dernc.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/file.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/configfile.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/portablefile.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/formatversion.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/misc/singleton.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/misc/seqmodel.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/misc/timer.h"
     )
 
 set(SOURCE_LIST
-    "${Freesynd_SOURCE_DIR}/utils/src/log.cpp"
-    "${Freesynd_SOURCE_DIR}/utils/src/file.cpp"
-    "${Freesynd_SOURCE_DIR}/utils/src/configfile.cpp"
-    "${Freesynd_SOURCE_DIR}/utils/src/portablefile.cpp"
-    "${Freesynd_SOURCE_DIR}/utils/src/dernc.cpp"
-    "${Freesynd_SOURCE_DIR}/utils/src/seqmodel.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/log.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/file.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/configfile.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/portablefile.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/dernc.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/seqmodel.cpp"
     )
 
 # Definition of the fs_utils library - will be static or dynamic based on user setting

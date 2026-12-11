@@ -20,10 +20,10 @@
 cmake_minimum_required (VERSION 3.28)
 
 project(
-  Freesynd
+  OpenSynd
   VERSION 0.9
-  DESCRIPTION "Cross-platform, GPLed reimplementation of the classic Bullfrog game, Syndicate."
-  HOMEPAGE_URL "https://freesynd.sourceforge.io/"
+  DESCRIPTION "OpenSynd by hacra, based on FreeSynd 0.9."
+  HOMEPAGE_URL "https://github.com/DrUiD-of-HaCra/OpenSynd"
   LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20 CACHE STRING "The C++ standard to use")
@@ -40,7 +40,7 @@ endif ()
 
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/version.h.in ${CMAKE_CURRENT_SOURCE_DIR}/game/version.h)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h)
 
 if (WIN32)
 	# Search the bundled libs directory when using MSVC.
@@ -104,14 +104,6 @@ endif (NOT FS_DATA_DIR)
 # Specify the project's components
 #################################
 
-# Docs only available if this is the main app
-find_package(Doxygen)
-if(Doxygen_FOUND)
-    add_subdirectory(docs)
-else()
-    message(STATUS "Doxygen not found, not building docs")
-endif()
-
 find_package(Catch2 3 REQUIRED)
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
     include(CTest)
@@ -140,3 +132,9 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     include(Packing)
 endif()
 
+
+option(FREESYND_BUILD_TESTS "Build local audio regression tests" ON)
+if(FREESYND_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

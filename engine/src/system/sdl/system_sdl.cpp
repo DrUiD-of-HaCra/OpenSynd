@@ -139,13 +139,13 @@ void SystemSDL::initialize(bool fullscreen) {
 SDL_Window * SystemSDL::createWindow(bool fullscreen) {
     SDL_Window *sdlWindow = nullptr;
     if (fullscreen) {
-        sdlWindow = SDL_CreateWindow("Freesynd",
+        sdlWindow = SDL_CreateWindow( "OpenSynd",
                              SDL_WINDOWPOS_UNDEFINED,
                              SDL_WINDOWPOS_UNDEFINED,
                              0, 0,
                              SDL_WINDOW_FULLSCREEN_DESKTOP);
     } else {
-        sdlWindow = SDL_CreateWindow("Freesynd",
+        sdlWindow = SDL_CreateWindow( "OpenSynd",
                           SDL_WINDOWPOS_UNDEFINED,
                           SDL_WINDOWPOS_UNDEFINED,
                           fs_eng::kScreenWidth, fs_eng::kScreenHeight,
@@ -158,7 +158,7 @@ SDL_Window * SystemSDL::createWindow(bool fullscreen) {
 
 void SystemSDL::showError(const char *errorMsg) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
-                                "Error in Freesynd",
+                                "Error in OpenSynd",
                                 errorMsg,
                                 pWindow_);
     FSERR(Log::k_FLG_IO, "SystemSDL", "showError", (errorMsg));

@@ -24,10 +24,10 @@ include(FetchContent)
 
 FetchContent_Declare(
   libAdl
-  GIT_REPOSITORY https://github.com/Wohlstand/libADLMIDI.git
+  URL https://codeload.github.com/Wohlstand/libADLMIDI/zip/2b350f9ef5fa7bafd90b8ce3beb2a77c1e87af25
   # We use the version in the main branch because release 1.5.1
   # does not build on MacOS
-  GIT_TAG        2b350f9ef5fa7bafd90b8ce3beb2a77c1e87af25 # release-1.6.1
+  URL_HASH SHA256=a84c23a2791efe13574b2eafb790da7379922bc5a8321b0dd1061b5e7f43fe5e
 )
 
 set(USE_JAVA_EMULATOR OFF CACHE INTERNAL "Turn off JAva Emulator")

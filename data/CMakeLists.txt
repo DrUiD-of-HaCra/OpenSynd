@@ -42,7 +42,7 @@ elseif(WIN32)
     PATTERN "freesynd.ini" EXCLUDE
     PATTERN "CMakeLists.txt" EXCLUDE)
 
-    # Put the freesynd file in the same directory as the freesynd.exe
+    # Put the freesynd file in the same directory as opensynd.exe
     install (FILES ${CMAKE_CURRENT_SOURCE_DIR}/freesynd.ini DESTINATION ".")
 else ()
     install (DIRECTORY . DESTINATION "${CMAKE_INSTALL_FULL_DATADIR}/freesynd"

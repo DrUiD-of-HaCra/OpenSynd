@@ -37,6 +37,7 @@ SoundManager::SoundManager():tabentry_startoffset_(58), tabentry_offset_(32)
 {
     volumeBeforeMute_ = -1;
     disabled_ = false;
+    audio_ = nullptr;
 }
 
 SoundManager::~SoundManager() {}
@@ -64,6 +65,8 @@ void SoundManager::initialize(Audio* audio, bool disabled, bool doLoadIntroSound
     if (disabled_) {
         FSINFO(Log::k_FLG_SND, "SoundManager", "initialize", ("Sound will be disabled\n"))
     } else {
+        if (!audio_ || !audio_->isInitialized())
+            throw InitializationFailedException("Audio is not initialized");
         // Always load ingame sounds
         loadSounds(SAMPLES_GAME);
         if (doLoadIntroSounds) {
@@ -71,7 +74,7 @@ void SoundManager::initialize(Audio* audio, bool disabled, bool doLoadIntroSound
         }
     }
 
-    audio_->setSoundVolume(g_Ctx.getSoundVolume());
+    if (audio_ && audio_->isInitialized()) audio_->setSoundVolume(g_Ctx.getSoundVolume());
 }
 
 void SoundManager::loadSounds(SampleSet set)
@@ -102,47 +105,31 @@ void SoundManager::loadSounds(SampleSet set)
 
 void SoundManager::loadSounds(const std::string &tabFile, const std::string &datFile, std::vector<std::unique_ptr<Sound>> &sounds)
 {
-    size_t tabSize, datSize;
+    size_t tabSize = 0, datSize = 0;
+    std::unique_ptr<uint8[]> tab(fs_utl::File::loadOriginalFile(tabFile, tabSize));
+    std::unique_ptr<uint8[]> data(fs_utl::File::loadOriginalFile(datFile, datSize));
+    if (!tab || !data || tabSize < static_cast<size_t>(tabentry_startoffset_) + 4)
+        throw InitializationFailedException("Invalid sound bank: " + datFile);
 
-    uint8 *tabDataOri = fs_utl::File::loadOriginalFile(tabFile, tabSize);
-    uint8 *soundDataOri = fs_utl::File::loadOriginalFile(datFile, datSize);
-
-    uint8 *tabData = tabDataOri;
-    uint8 *soundData = soundDataOri;
-
-    tabData += tabentry_startoffset_;
-    uint32_t offset = 0;
-
-    for (int i = 0; i < int(tabSize) - tabentry_offset_;
-        i += tabentry_offset_)
-    {
-        uint32_t soundsize = fs_utl::READ_LE_UINT32(tabData);
-
-        // Samples with size < 144 are bogus
+    size_t offset = 0;
+    for (size_t entry = tabentry_startoffset_; entry <= tabSize - 4; entry += tabentry_offset_) {
+        uint32_t soundsize = fs_utl::READ_LE_UINT32(tab.get() + entry);
+        if (soundsize > datSize - offset)
+            throw InitializationFailedException("Sound sample exceeds DAT size: " + datFile);
+        // Preserve sample numbering and historical rate corrections.
         if (soundsize > 144) {
-            sounds.push_back(audio_->createSound());
-            uint8 *sample = new uint8[soundsize];
-            memcpy(sample, soundData, soundsize);
-            // patching wrong sample rate
-            if (sounds.size() == 13)
-                sample[0x1e] = 0x9c;
-            else if (sounds.size() == 24)
-                sample[0x1e] = 0x9c;
-            else if (sounds.size() == 25)
-                sample[0x1e] = 0x38;
-
-            sounds.back()->loadSound(sample, soundsize);
-            LOG(Log::k_FLG_SND, "SoundManager", "loadSounds", ("Sound loaded at offset %d", i))
-            delete []sample;
+            std::vector<uint8> sample(data.get() + offset, data.get() + offset + soundsize);
+            size_t sampleNumber = sounds.size() + 1;
+            if (sampleNumber == 13 || sampleNumber == 24) sample[0x1e] = 0x9c;
+            else if (sampleNumber == 25) sample[0x1e] = 0x38;
+            auto sound = audio_->createSound();
+            if (!sound || !sound->loadSound(sample.data(), soundsize))
+                throw InitializationFailedException("Cannot decode sample " + std::to_string(sampleNumber) + " in " + datFile);
+            sounds.push_back(std::move(sound));
         }
-        soundData += soundsize;
         offset += soundsize;
-
-        tabData += tabentry_offset_;
     }
 
-    delete[] tabDataOri;
-    delete[] soundDataOri;
 }
 
 bool SoundManager::canUseAudio() {
