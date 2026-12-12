@@ -124,7 +124,7 @@ if (USE_SYSTEM_SDL)
     add_library(Freesynd::Engine::Sdl ALIAS fs_engine_sdl)
 
     target_include_directories(fs_engine_sdl PUBLIC src/system)
-    target_include_directories(fs_engine_sdl PRIVATE include)
+    target_include_directories( fs_engine_sdl PRIVATE include "${CMAKE_BINARY_DIR}/generated" )
 
     target_link_libraries(fs_engine_sdl PUBLIC SDL2::Main SDL2::Image Freesynd::Utils)
     target_link_libraries(fs_engine_sdl PRIVATE freesynd_warnings utf8cpp)

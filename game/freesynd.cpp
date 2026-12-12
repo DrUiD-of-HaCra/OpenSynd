@@ -119,7 +119,7 @@ void operator delete(void *p) {
 
 int main(int argc, char *argv[]) {
 
-    printf( "OpenSynd v%i.%i - hacra (based on FreeSynd 0.9)\n", FS_VERSION_MAJOR, FS_VERSION_MINOR );
+    printf( "%s - hacra (based on FreeSynd 0.9)\n", FS_APPLICATION_TITLE );
 
 #ifdef CHEAP_LEAK_DETECTION
     initLeakDetection();

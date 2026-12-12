@@ -1,4 +1,8 @@
-# OpenSynd
+OpenSynd V0.9.1
+==============
+
+ABOUT
+-----
 
 OpenSynd is a free, open-source reimagining of the classic Bullfrog game
 Syndicate, built on FreeSynd 0.9 and developed by DrUiD-of-HaCra / hacra.
@@ -8,7 +12,8 @@ comfortable and immersive to play: modern controls, clearer feedback,
 richer lighting and a more responsive world. The immediate focus is the
 existing 2D game. Isometric 3D is a longer-term direction.
 
-## Current stage
+CURRENT STAGE
+-------------
 
 Development is being published in stages. This snapshot establishes
 campaign checkpoints, New Game / Continue Game, three autosave slots,
@@ -23,7 +28,8 @@ The saved window multiplier applies only to INTEGER mode.
 Further gameplay and visual changes will follow in later imports.
 This is an early development snapshot, not a finished release.
 
-## Original game data
+ORIGINAL GAME DATA
+------------------
 
 You need your own original Syndicate game data. The GOG edition of
 Syndicate Plus is supported as a source of the base game's data.
@@ -33,9 +39,10 @@ Use the SYNDICAT/DATA directory from your installation. This stage has
 been checked for startup and audio with GOG data; the full campaign and
 American Revolt are not yet verified.
 
-## Authorship and AI assistance
+AUTHORSHIP AND AI ASSISTANCE
+----------------------------
 
-OpenSynd is created and led by **DrUiD-of-HaCra / hacra**. Its creative
+OpenSynd is created and led by DrUiD-of-HaCra / hacra. Its creative
 direction, scope and development decisions are mine.
 
 The project is developed with AI assistance for programming, analysis
@@ -45,37 +52,45 @@ is implemented and accepted. Responsibility for its direction and
 published changes remains with me.
 
 OpenSynd builds on the work of the FreeSynd team and its contributors.
-Their authorship and copyright notices are preserved in [AUTHORS](AUTHORS)
+Their authorship and copyright notices are preserved in AUTHORS (AUTHORS)
 and the source headers.
 
-## Build and run on Windows
+BUILD AND RUN ON WINDOWS
+------------------------
 
 Requirements: Visual Studio with Desktop development with C++, a Windows
 SDK, the CMake tools for Windows component, and Python 3 on PATH.
 The build script installs Conan into a local environment and downloads
 the required dependencies. An Internet connection is needed on first build.
 
-```powershell
 .\build.ps1
 .\run.ps1 -GameData "C:\Games\Syndicate Plus\SYNDICAT\DATA" -SkipDataCheck
-```
 
-Replace the example path with your installation. `-SkipDataCheck` bypasses
+Replace the example path with your installation. -SkipDataCheck bypasses
 the inherited data checksum check, which can reject GOG files. It does
 not remove the requirement for original game data or verify every mission.
 
-The executable is `build/windows-x64-release/game/opensynd.exe`.
+The executable is build/windows-x64-release/game/opensynd.exe.
 Settings and saves for the default review profile are kept in
-`build/playtest-profiles/review/`. Use `-Profile another_name` with run.ps1
+build/playtest-profiles/review/. Use -Profile another_name with run.ps1
 to start a separate test profile without deleting existing saves.
-The existing `freesynd.ini` and user/save configuration names are retained.
-For a Debug build, pass `-Configuration Debug` to both scripts.
-To build and run the automated tests, use `.\build.ps1 -Test`.
+The existing freesynd.ini and user/save configuration names are retained.
+For a Debug build, pass -Configuration Debug to both scripts.
+To build and run the automated tests, use .\build.ps1 -Test.
 Linux and macOS have not been tested for this snapshot.
 
-## License and credits
+VERSION NUMBERING
+-----------------
 
-OpenSynd retains the FreeSynd GPL license; see [COPYING](COPYING) and the
+OpenSynd starts at 0.9.1, continuing from the FreeSynd 0.9 base.
+Subsequent OpenSynd versions will be 0.9.2, 0.9.3, and so on.
+The version is set in the root CMakeLists.txt; the window title and
+startup banner use that value.
+
+LICENSE AND CREDITS
+-------------------
+
+OpenSynd retains the FreeSynd GPL license; see COPYING (COPYING) and the
 individual source headers for the applicable terms. Third-party components
 retain their own licenses and notices.
 
@@ -85,5 +100,5 @@ The FreeSynd base also uses UTF8-CPP, EventManager, CRC++, CLI11, SDL2,
 SDL2_image, SDL2_mixer, libpng and libADLMIDI.
 
 The unchanged FreeSynd 0.9 baseline is preserved under the Git tag
-`upstream/freesynd-0.9`. Syndicate and its original assets belong to their
+upstream/freesynd-0.9. Syndicate and its original assets belong to their
 respective rights holders; OpenSynd is an independent fan project.

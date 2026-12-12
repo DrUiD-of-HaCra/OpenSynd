@@ -17,8 +17,8 @@
 #  along with this program. If not, see <https://www.gnu.org/licenses/>. 
 # 
 
-# Keep the public README and attribution with installed builds.
-install( FILES "${CMAKE_SOURCE_DIR}/README" "${CMAKE_SOURCE_DIR}/AUTHORS"
+# Keep attribution with installed builds; the game installs its plain-text README.
+install( FILES "${CMAKE_SOURCE_DIR}/AUTHORS"
     "${CMAKE_SOURCE_DIR}/COPYING" DESTINATION . )
 
 if ( APPLE )

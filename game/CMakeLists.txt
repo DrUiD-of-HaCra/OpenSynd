@@ -138,5 +138,8 @@ endif ()
 
 
 
+# Include the classic text README in installed packages.
+install( FILES "${CMAKE_CURRENT_SOURCE_DIR}/readme.txt" DESTINATION . )
+
 # Preserve the inherited build target for existing build integrations.
 add_custom_target( freesynd DEPENDS opensynd )

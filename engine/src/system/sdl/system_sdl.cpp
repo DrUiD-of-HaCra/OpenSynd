@@ -22,6 +22,7 @@
  */
 
 #include "system_sdl.h"
+#include "version.h"
 
 #ifdef HAVE_SDL_MIXER
 
@@ -155,13 +156,13 @@ SDL_Window * SystemSDL::createWindow(bool fullscreen, int windowScale, bool free
     freeScaling_ = freeScaling;
     SDL_Window *sdlWindow = nullptr;
     if (fullscreen) {
-        sdlWindow = SDL_CreateWindow("OpenSynd",
+        sdlWindow = SDL_CreateWindow(FS_APPLICATION_TITLE,
                              SDL_WINDOWPOS_UNDEFINED,
                              SDL_WINDOWPOS_UNDEFINED,
                              fs_eng::kScreenWidth, fs_eng::kScreenHeight,
                              SDL_WINDOW_FULLSCREEN_DESKTOP);
     } else {
-        sdlWindow = SDL_CreateWindow("OpenSynd",
+        sdlWindow = SDL_CreateWindow(FS_APPLICATION_TITLE,
                           SDL_WINDOWPOS_UNDEFINED,
                           SDL_WINDOWPOS_UNDEFINED,
                           fs_eng::kScreenWidth, fs_eng::kScreenHeight,
