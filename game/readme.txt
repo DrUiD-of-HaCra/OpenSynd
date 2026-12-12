@@ -12,6 +12,21 @@ comfortable and immersive to play: modern controls, clearer feedback,
 richer lighting and a more responsive world. The immediate focus is the
 existing 2D game. Isometric 3D is a longer-term direction.
 
+MOTIVATION
+----------
+
+I still remember reading a preview of Syndicate Wars in the Polish gaming
+magazine Secret Service. The promise of dynamic lighting made me dream
+of one day playing the original Syndicate with that same kind of lighting.
+
+That idea stayed with me. Around twenty years ago, I was already exploring
+grid-based lighting and writing my own algorithms, looking for ways to
+bring that vision to life.
+
+With OpenSynd, the time has finally come to put those ideas and algorithms
+into practice, and to breathe new life into what I consider one of the
+greatest games of all time.
+
 CURRENT STAGE
 -------------
 
