@@ -33,6 +33,8 @@ CURRENT STAGE
 Development is being published in stages. This is the local review
 candidate for stage 3, an early development snapshot rather than a finished release.
 
+- Support for original Syndicate data from the GOG edition of Syndicate Plus;
+  startup and audio support was established in stage 2.
 - New Game / Continue Game and campaign checkpoints.
 - Three autosave slots.
 - Continue opens squad preparation for pre-mission saves; Accept saves
