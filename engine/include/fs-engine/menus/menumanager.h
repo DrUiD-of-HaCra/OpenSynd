@@ -110,6 +110,9 @@ public:
     //! Displays the current menu
     void renderMenu();
 
+    // Apply display preferences without losing the cached menu background.
+    bool applyDisplaySettings( );
+
     //! Called before we save background for rendering menu
     void preSaveBackground();
     //! Called after background is saved

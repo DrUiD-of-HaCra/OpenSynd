@@ -390,6 +390,19 @@ void MenuManager::leaveCurrentMenu() {
     }
 }
 
+// Apply the saved display preferences while preserving the cached menu background.
+bool MenuManager::applyDisplaySettings( )
+{
+    if ( !pBackgroundTexture_->backupRenderTarget( ) )
+    {
+        return false;
+    }
+    const bool applied = g_System.applyDisplaySettings( g_Ctx.isFullScreen( ), g_Ctx.getWindowScale( ),
+        g_Ctx.isFreeScaling( ), g_Ctx.getWindowWidth( ), g_Ctx.getWindowHeight( ) );
+    const bool restored = pBackgroundTexture_->restoreRenderTarget( );
+    return applied && restored;
+}
+
 void MenuManager::preSaveBackground() {
     pBackgroundTexture_->setAsRenderTarget();
 }

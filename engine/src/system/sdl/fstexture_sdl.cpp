@@ -207,6 +207,54 @@ void FSTextureSDL::createRenderTargetTexture(int width, int height) {
  * Set this texture to be the target
  * @return true if operation succeeded
  */
+// Save target pixels before a display change can invalidate GPU target contents.
+bool FSTextureSDL::backupRenderTarget( )
+{
+    if ( !pTexture_ || width_ <= 0 || height_ <= 0 )
+    {
+        return false;
+    }
+    targetBackup_.resize( static_cast<size_t>( width_ ) * height_ );
+    SDL_Texture* previous = SDL_GetRenderTarget( pRenderer_ );
+    if ( !pTexture_ || SDL_SetRenderTarget( pRenderer_, pTexture_ ) != 0 )
+    {
+        return false;
+    }
+    const bool saved = SDL_RenderReadPixels( pRenderer_, nullptr, SDL_PIXELFORMAT_ARGB8888,
+                                             targetBackup_.data( ), width_ * sizeof( Uint32 ) ) == 0;
+    const bool restored = SDL_SetRenderTarget( pRenderer_, previous ) == 0;
+    return saved && restored;
+}
+
+// Restore cached pixels through a static texture after resizing or fullscreen changes.
+bool FSTextureSDL::restoreRenderTarget( )
+{
+    if ( targetBackup_.empty( ) )
+    {
+        return false;
+    }
+    SDL_Texture* copy = SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888,
+                                           SDL_TEXTUREACCESS_STATIC, width_, height_ );
+    if ( !copy )
+    {
+        return false;
+    }
+    SDL_Texture* previous = SDL_GetRenderTarget( pRenderer_ );
+    bool restored = SDL_UpdateTexture( copy, nullptr, targetBackup_.data( ), width_ * sizeof( Uint32 ) ) == 0;
+    restored = restored && SDL_SetTextureBlendMode( copy, SDL_BLENDMODE_NONE ) == 0;
+    restored = restored && SDL_SetRenderTarget( pRenderer_, pTexture_ ) == 0;
+    if ( restored )
+    {
+        restored = SDL_RenderSetScale( pRenderer_, 1, 1 ) == 0 &&
+                   SDL_RenderSetViewport( pRenderer_, nullptr ) == 0 &&
+                   SDL_RenderSetClipRect( pRenderer_, nullptr ) == 0 &&
+                   SDL_RenderCopy( pRenderer_, copy, nullptr, nullptr ) == 0;
+    }
+    const bool targetRestored = SDL_SetRenderTarget( pRenderer_, previous ) == 0;
+    SDL_DestroyTexture( copy );
+    return restored && targetRestored;
+}
+
 bool FSTextureSDL::setAsRenderTarget() {
     if (SDL_SetRenderTarget( pRenderer_, pTexture_ )) {
         FSERR(Log::k_FLG_GFX, "FSTextureSDL", "setAsRenderTarget", ("Critical error, Could not set target texture! SDL Error : %s", SDL_GetError()))

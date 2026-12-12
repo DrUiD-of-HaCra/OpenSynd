@@ -32,7 +32,8 @@ and basic display/audio settings. It is a local review candidate for stage 3.
 Continue returns a pre-mission save to squad preparation; Accept saves your
 new equipment before loading the mission. Post-mission saves return to the
 world map. These saves preserve campaign checkpoints, not live mission state.
-Display settings take effect after restart; audio levels apply immediately.
+Use APPLY in Settings to apply display changes without restarting the game.
+Selections are saved when changed; audio levels apply immediately.
 Settings offers INTEGER or SCALE TO FIT scaling. Both preserve aspect ratio;
 SCALE TO FIT also allows fractional scaling to fill the available area.
 The saved window multiplier applies only to INTEGER mode.

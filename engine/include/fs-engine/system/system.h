@@ -94,6 +94,12 @@ public:
     virtual void initialize(bool fullscreen, int windowScale = 1, bool freeScaling = false,
                             int windowWidth = kScreenWidth, int windowHeight = kScreenHeight) = 0;
 
+    // Apply display preferences without recreating the game or its renderer.
+    virtual bool applyDisplaySettings( bool, int, bool, int, int )
+    {
+        return false;
+    }
+
     // Display an error message in a visible way for the user
     virtual void showError(const char *errorMsg) = 0;
 

@@ -24,6 +24,7 @@
 #include <SDL.h>
 
 #include "fs-engine/gfx/fstexture.h"
+#include <vector>
 
 namespace fs_eng {
 
@@ -48,6 +49,11 @@ public:
 
     //! Creates a texure to be used as a render target
     void createRenderTargetTexture(int width, int height) override;
+    // Cache the menu background before a renderer target reset.
+    bool backupRenderTarget( ) override;
+    // Restore the cached menu background after the display change.
+    bool restoreRenderTarget( ) override;
+
     //! @copydoc FSTexture::setAsRenderTarget()
     bool setAsRenderTarget() override;
 
@@ -83,6 +89,7 @@ private:
     //Image dimensions
     int width_;
     int height_;
+    std::vector<Uint32> targetBackup_;
 };
 
 }

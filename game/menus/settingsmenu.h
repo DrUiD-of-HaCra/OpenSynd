@@ -23,8 +23,9 @@ public:
         scaleButton_ = addOption( 170, 180, 340, 25, "", fs_eng::FontManager::SIZE_2 );
         soundButton_ = addOption( 170, 215, 340, 25, "", fs_eng::FontManager::SIZE_2 );
         musicButton_ = addOption( 170, 250, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        addStatic( 120, 290, 440, "DISPLAY: RESTART TO APPLY", fs_eng::FontManager::SIZE_1, false );
-        addOption( 201, 330, 300, 25, "BACK", fs_eng::FontManager::SIZE_3, fs_game_menus::kMenuIdMain, true, false );
+        addStatic( 120, 290, 440, "DISPLAY: PRESS APPLY", fs_eng::FontManager::SIZE_1, false );
+        applyButton_ = addOption( 170, 330, 160, 25, "APPLY", fs_eng::FontManager::SIZE_3 );
+        addOption( 350, 330, 160, 25, "BACK", fs_eng::FontManager::SIZE_3, fs_game_menus::kMenuIdMain );
         refreshLabels( );
     }
 
@@ -38,6 +39,18 @@ public:
     // Save first, then apply audio so a failed save leaves the previous setting intact.
     void handleAction( const ActionDesc& action ) override
     {
+        if ( action.id == applyButton_ )
+        {
+            try
+            {
+                error_ = menu_manager_->applyDisplaySettings( ) ? "" : "COULD NOT APPLY DISPLAY";
+            }
+            catch ( const std::exception& )
+            {
+                error_ = "COULD NOT APPLY DISPLAY";
+            }
+            return;
+        }
         if ( action.id == scalingButton_ )
         {
             try
@@ -121,6 +134,7 @@ private:
 
     int fullscreenButton_;
     int scalingButton_;
+    int applyButton_;
     int scaleButton_;
     int soundButton_;
     int musicButton_;

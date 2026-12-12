@@ -1,4 +1,5 @@
 #include "sdl/system_sdl.h"
+#include "sdl/fstexture_sdl.h"
 #include "fs-engine/enginecommon.h"
 #include <SDL.h>
 #include <algorithm>
@@ -19,6 +20,81 @@ void check(bool ok, const char* message) {
 
 class Display : public fs_eng::SystemSDL {
 public:
+    // Check repeated live mode changes without replacing the window or renderer.
+    void liveApply( bool accelerated )
+    {
+        check( SDL_Init( SDL_INIT_VIDEO ) == 0, "live display video init" );
+        pWindow_ = createWindow( false, 1 );
+        check( pWindow_ != nullptr, "live display window" );
+        SDL_HideWindow( pWindow_ );
+        pRenderer_ = SDL_CreateRenderer( pWindow_, -1,
+            accelerated ? SDL_RENDERER_ACCELERATED : SDL_RENDERER_SOFTWARE );
+        check( pRenderer_ != nullptr, "live display renderer" );
+        configureRenderer( );
+        const Uint32 windowId = SDL_GetWindowID( pWindow_ );
+        auto* rendererBefore = pRenderer_;
+        fs_eng::FSTextureSDL background( pRenderer_ );
+        background.createRenderTargetTexture( 640, 400 );
+        check( background.setAsRenderTarget( ), "background target" );
+        SDL_SetRenderDrawColor( pRenderer_, 18, 52, 86, 255 );
+        SDL_RenderClear( pRenderer_ );
+        SDL_SetRenderTarget( pRenderer_, nullptr );
+        for ( int pass = 0; pass < 2; ++pass )
+        {
+            for ( int mode = 0; mode < 4; ++mode )
+            {
+                const bool fullscreen = mode == 1 || mode == 2;
+                const bool freeScaling = mode == 0 || mode == 1;
+                check( background.backupRenderTarget( ), "cached background saved" );
+                check( applyDisplaySettings( fullscreen, 2, freeScaling, 900, 550 ), "live display applied" );
+                check( background.restoreRenderTarget( ), "cached background restored" );
+                SDL_PumpEvents( );
+                fs_eng::FS_Event event;
+                int count = 0;
+                while ( SDL_HasEvents( SDL_FIRSTEVENT, SDL_LASTEVENT ) )
+                {
+                    check( ++count < 200, "mode change events settle" );
+                    pumpEvents( event );
+                }
+                check( SDL_GetWindowID( pWindow_ ) == windowId && pRenderer_ == rendererBefore,
+                       "live apply preserves window and renderer" );
+                check( bool( SDL_GetWindowFlags( pWindow_ ) & SDL_WINDOW_FULLSCREEN ) == fullscreen,
+                       "fullscreen flag follows selection" );
+                check( SDL_RenderGetIntegerScale( pRenderer_ ) == (freeScaling ? SDL_FALSE : SDL_TRUE),
+                       "live scaling mode follows selection" );
+                int width;
+                int height;
+                SDL_GetWindowSize( pWindow_, &width, &height );
+                if ( !fullscreen )
+                {
+                    const Point2D maximum = getMaxWindowSize( pWindow_ );
+                    const int scale = fitWindowScale( pWindow_, 2 );
+                    check( width == (freeScaling ? std::min( 900, maximum.x ) : 640 * scale) &&
+                           height == (freeScaling ? std::min( 550, maximum.y ) : 400 * scale),
+                           "live window dimensions follow selection" );
+                    check( SDL_GetWindowFlags( pWindow_ ) & SDL_WINDOW_RESIZABLE,
+                           "window remains resizable after fullscreen" );
+                }
+                check( background.setAsRenderTarget( ), "read restored background" );
+                Uint32 pixel = 0;
+                const SDL_Rect sample{ 100, 100, 1, 1 };
+                check( SDL_RenderReadPixels( pRenderer_, &sample, SDL_PIXELFORMAT_ARGB8888,
+                                              &pixel, sizeof( pixel ) ) == 0, "background readback" );
+                check( pixel == 0xff123456, "cached background survives mode changes" );
+                SDL_SetRenderTarget( pRenderer_, nullptr );
+                float x;
+                float y;
+                SDL_RenderWindowToLogical( pRenderer_, width / 2, height / 2, &x, &y );
+                check( std::abs( x - 320 ) < 1 && std::abs( y - 200 ) < 1,
+                       "pointer mapping follows live display" );
+                SDL_SetRenderDrawColor( pRenderer_, 0, 0, 0, 255 );
+                SDL_RenderClear( pRenderer_ );
+                background.renderFullTextureStrech( 640, 400 );
+                SDL_RenderPresent( pRenderer_ );
+            }
+        }
+    }
+
     void startupScale(int requested) {
         check(SDL_Init(SDL_INIT_VIDEO) == 0, "scaled window video init");
         pWindow_ = createWindow(false, requested);
@@ -226,6 +302,17 @@ void exerciseFreeResizing() {
 }
 
 int main(int argc, char** argv) {
+    if ( argc == 1 || (argc == 2 && std::string_view( argv[1] ) == "--apply-native") )
+    {
+        Display live;
+        live.liveApply( argc == 2 && std::string_view( argv[1] ) == "--apply-native" );
+    }
+    if ( argc == 2 && std::string_view( argv[1] ) == "--apply-native" )
+    {
+        std::puts( "Native live display regression passed." );
+        return 0;
+    }
+
     if (argc == 2 && std::string_view(argv[1]) == "--resize-only") {
         exerciseResizing();
         exerciseFreeResizing();

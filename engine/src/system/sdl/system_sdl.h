@@ -57,6 +57,10 @@ public:
     //! Initialize the SDL resources
     void initialize(bool fullscreen, int windowScale = 1, bool freeScaling = false,
                     int windowWidth = kScreenWidth, int windowHeight = kScreenHeight) override;
+    // Apply display preferences to the existing SDL window.
+    bool applyDisplaySettings( bool fullscreen, int windowScale, bool freeScaling,
+                               int windowWidth, int windowHeight ) override;
+
     //! @copydoc System::showError()
     void showError(const char *errorMsg) override;
     bool clearScreen() override;

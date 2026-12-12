@@ -238,6 +238,79 @@ void SystemSDL::snapWindowSize(int width, int height) {
     }
 }
 
+// Apply presentation preferences to the existing window and renderer.
+bool SystemSDL::applyDisplaySettings( bool fullscreen, int windowScale, bool freeScaling,
+                                      int windowWidth, int windowHeight )
+{
+    if ( !pWindow_ || !pRenderer_ || SDL_GetRenderTarget( pRenderer_ ) )
+    {
+        return false;
+    }
+    const Uint32 previousFlags = SDL_GetWindowFlags( pWindow_ );
+    const bool previousFreeScaling = freeScaling_;
+    const int previousScale = windowScale_;
+    int previousWidth;
+    int previousHeight;
+    int previousX;
+    int previousY;
+    SDL_GetWindowSize( pWindow_, &previousWidth, &previousHeight );
+    SDL_GetWindowPosition( pWindow_, &previousX, &previousY );
+    const Uint32 fullscreenFlags = fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0;
+    if ( SDL_SetWindowFullscreen( pWindow_, fullscreenFlags ) != 0 )
+    {
+        return false;
+    }
+    try
+    {
+        freeScaling_ = freeScaling;
+        if ( !fullscreen )
+        {
+            SDL_RestoreWindow( pWindow_ );
+            SDL_SetWindowResizable( pWindow_, SDL_TRUE );
+            if ( freeScaling_ )
+            {
+                const Point2D maximum = getMaxWindowSize( pWindow_ );
+                SDL_SetWindowSize( pWindow_,
+                    std::min( std::clamp( windowWidth, kScreenWidth, 16384 ), maximum.x ),
+                    std::min( std::clamp( windowHeight, kScreenHeight, 16384 ), maximum.y ) );
+            }
+            else
+            {
+                windowScale_ = fitWindowScale( pWindow_, windowScale );
+                SDL_SetWindowSize( pWindow_, kScreenWidth * windowScale_, kScreenHeight * windowScale_ );
+            }
+            SDL_SetWindowPosition( pWindow_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED );
+        }
+        configureRenderer( );
+        return true;
+    }
+    catch ( const std::exception& )
+    {
+        freeScaling_ = previousFreeScaling;
+        windowScale_ = previousScale;
+        SDL_SetWindowFullscreen( pWindow_, previousFlags & SDL_WINDOW_FULLSCREEN_DESKTOP );
+        SDL_SetWindowResizable( pWindow_, (previousFlags & SDL_WINDOW_RESIZABLE) ? SDL_TRUE : SDL_FALSE );
+        if ( !(previousFlags & SDL_WINDOW_FULLSCREEN) )
+        {
+            SDL_SetWindowSize( pWindow_, previousWidth, previousHeight );
+            SDL_SetWindowPosition( pWindow_, previousX, previousY );
+            if ( previousFlags & SDL_WINDOW_MAXIMIZED )
+            {
+                SDL_MaximizeWindow( pWindow_ );
+            }
+        }
+        try
+        {
+            configureRenderer( );
+        }
+        catch ( const std::exception& )
+        {
+            return false;
+        }
+        return false;
+    }
+}
+
 void SystemSDL::showError(const char *errorMsg) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
                                 "Error in OpenSynd",
