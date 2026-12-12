@@ -5,7 +5,7 @@ ABOUT
 -----
 
 OpenSynd is a free, open-source reimagining of the classic Bullfrog game
-Syndicate, built on FreeSynd 0.9 and developed by DrUiD-of-HaCra / hacra.
+Syndicate, built on FreeSynd 0.9 and developed by DrUiD-of-HaCra / HaCra.
 
 The goal is to preserve the character of Syndicate while making it more
 comfortable and immersive to play: modern controls, clearer feedback,
@@ -58,7 +58,7 @@ American Revolt are not yet verified.
 AUTHORSHIP AND AI ASSISTANCE
 ----------------------------
 
-OpenSynd is created and led by DrUiD-of-HaCra / hacra. Its creative
+OpenSynd is created and led by DrUiD-of-HaCra / HaCra. Its creative
 direction, scope and development decisions are mine.
 
 The project is developed with AI assistance for programming, analysis
