@@ -39,7 +39,7 @@ using fs_eng::FontManager;
 const int SelectMenu::kSegmentSize = 8;
 
 SelectMenu::SelectMenu(fs_eng::MenuManager * m):
-        fs_eng::Menu(m, fs_game_menus::kMenuIdSelect, fs_game_menus::kMenuIdBrief, true),
+        fs_eng::Menu(m, fs_game_menus::kMenuIdSelect, fs_game_menus::kMenuIdMap, true),
         cur_agent_(0), timerSelector_(250), dashOffset_(0), sel_all_(false) {
     cursorOnShow_ = kMenuCursor;
     
@@ -58,7 +58,7 @@ SelectMenu::SelectMenu(fs_eng::MenuManager * m):
     modsButId_ = addToggleAction(16, 290, 129, 25, "#MENU_MODS_BUT", FontManager::SIZE_2, false);
     equipButId_ = addToggleAction(16, 318, 129, 25, "#MENU_EQUIP_BUT", FontManager::SIZE_2, true);
     acceptButId_ = addOption(16, 346, 129, 25, "#MENU_ACC_BUT", FontManager::SIZE_2, fs_game_menus::kMenuIdLoading);
-    addOption(500, 347,  128, 25, "#MENU_MAIN_BUT", FontManager::SIZE_2, fs_game_menus::kMenuIdMain);
+    addOption( 500, 347, 128, 25, "WORLD MAP", FontManager::SIZE_2, fs_game_menus::kMenuIdMap );
 
     // Team list
     pTeamLBox_ = addTeamListBox(502, 106, 124, 236, false);

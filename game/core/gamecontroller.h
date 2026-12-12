@@ -94,8 +94,19 @@ class GameController : public Singleton < GameController > {
     bool saveGameToFile(int fileSlot, std::string name);
     //! Load game from a file
     bool loadGameFromFile(int fileSlot);
+    bool saveMissionCheckpoint();
+    bool saveCampaignCheckpoint();
+    bool hasAutosave(int historyIndex) const;
+    bool loadAutosave(int historyIndex);
+    bool hasContinue() const;
+    bool continueGame();
+    bool resumesMission() const { return resumeMission_; }
 
 private:
+    bool saveCampaign(const std::string& path, const std::string& name, bool missionStart);
+    bool loadCampaign(const std::string& path);
+    bool saveAutosave(bool missionStart);
+    bool resumeMission_ = false;
     //! Sync the returning agents with the cryo chamber roster
     void transferAgentToCryoChamber(fs_knl::Mission *pMission);
     //! Simulates syndicates fighting for countries

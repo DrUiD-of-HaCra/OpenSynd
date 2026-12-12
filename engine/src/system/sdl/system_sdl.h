@@ -55,7 +55,8 @@ public:
     ~SystemSDL();
 
     //! Initialize the SDL resources
-    void initialize(bool fullscreen) override;
+    void initialize(bool fullscreen, int windowScale = 1, bool freeScaling = false,
+                    int windowWidth = kScreenWidth, int windowHeight = kScreenHeight) override;
     //! @copydoc System::showError()
     void showError(const char *errorMsg) override;
     bool clearScreen() override;
@@ -115,7 +116,12 @@ public:
 
 protected:
     //! Creates a SDL window either for fullscreen or not
-    SDL_Window * createWindow(bool fullscreen);
+    SDL_Window * createWindow(bool fullscreen, int windowScale = 1, bool freeScaling = false,
+                             int windowWidth = kScreenWidth, int windowHeight = kScreenHeight);
+    Point2D getMaxWindowSize(SDL_Window *window);
+    int fitWindowScale(SDL_Window *window, int requestedScale);
+    void snapWindowSize(int width, int height);
+    void configureRenderer();
     //! Loads the graphic file that contains the cursor sprites.
     bool loadCursorSprites();
 
@@ -140,6 +146,10 @@ protected:
     SDL_Window *pWindow_;
     //! The renderer is necessary to manipulate SDL_Texture and use graphic acceleration
     SDL_Renderer *pRenderer_;
+    SDL_Rect viewportBeforeClip_{};
+    bool viewportActive_;
+    int windowScale_ = 1;
+    bool freeScaling_ = false;
 
     /*!
      * A texture that holds all cursors images.

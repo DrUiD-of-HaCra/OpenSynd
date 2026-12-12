@@ -226,6 +226,12 @@ public:
 
     ~Option();
 
+    // Update a button label and its redraw region.
+    void setText( const char* text, bool resolve = true )
+    {
+        text_.setText( text, resolve );
+    }
+
     //! Return the KeyCode that serves as a hot key (if not set, kKeyCode_Unknown)
     FS_KeyCode getHotKeyCode() { return hotKeyCode_; }
     //! Return true if an acceleration key has been defined

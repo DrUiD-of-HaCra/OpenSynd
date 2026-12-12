@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 #include <fstream>
+#include <sstream>
 #include "fs-utils/common.h"
 
 namespace fs_utl {
@@ -39,8 +40,10 @@ class PortableFile {
 public:
     PortableFile();
     void open_to_read(const char *path);
+    void open_to_read_bytes(std::string bytes);
     void open_to_write(const char *path);
     void open_to_overwrite(const char *path);
+    bool closeAfterWrite();
 
     operator bool() const;
     bool operator !() const;
@@ -82,6 +85,8 @@ public:
 
 private:
     std::fstream f_;
+    std::stringstream memory_;
+    std::iostream* stream_ = &f_;
     bool big_endian_;
 };
 

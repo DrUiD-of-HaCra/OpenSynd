@@ -167,6 +167,18 @@ public:
     //! Returns mission status
     Status getStatus() { return status_; }
 
+    // Settle a completed or abandoned mission only once.
+    bool claimCampaignSettlement( )
+    {
+        if ( campaignSettled_ || (status_ != kMissionStatusCompleted &&
+             status_ != kMissionStatusFailed && status_ != kMissionStatusAborted) )
+        {
+            return false;
+        }
+        campaignSettled_ = true;
+        return true;
+    }
+
     //! Adds an objective for the mission
     void addObjective(ObjectiveDesc *pObjective) { objectives_.push_back(pObjective); }
     //! Check if objectives are completed or failed
@@ -355,6 +367,7 @@ protected:
      * missions objectives are not fullfilled or completed.
      */
     Status status_;
+    bool campaignSettled_ = false;
 
     int min_x_, min_y_, max_x_, max_y_;
     /*!

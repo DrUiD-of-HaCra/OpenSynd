@@ -3,6 +3,7 @@ param(
     [string]$Configuration = 'Release',
     [string]$GameData = (Join-Path ${env:ProgramFiles(x86)} 'GOG Galaxy/Games/Syndicate Plus/SYNDICAT/DATA'),
     [switch]$SkipDataCheck,
+    [string]$Profile = 'review',
     [switch]$NoSound,
     [ValidateRange( 0, 50 )]
     [int]$Mission = 0
@@ -30,12 +31,16 @@ $configText = [IO.File]::ReadAllText( $ini )
 $configText = [regex]::Replace( $configText, '(?m)^\s*(?:data_dir|freesynd_data_dir)\s*=.*\r?\n?', '' )
 $configText += "`r`ndata_dir = $GameData`r`nfreesynd_data_dir = $(Join-Path $PSScriptRoot 'data')`r`n"
 [IO.File]::WriteAllText( $ini, $configText )
-$userDir = Join-Path $binDir 'user'
+if ( $Profile -notmatch '^[A-Za-z0-9_-]+$' )
+{
+    throw 'Profile may contain only letters, digits, underscores and hyphens.'
+}
+$userDir = Join-Path $PSScriptRoot "build/playtest-profiles/$Profile"
 New-Item -ItemType Directory -Force $userDir | Out-Null
 $userConf = Join-Path $userDir 'user.conf'
 if ( !(Test-Path -LiteralPath $userConf) )
 {
-    [IO.File]::WriteAllText( $userConf, "test_data = true`r`nplay_intro = false`r`nfullscreen = false`r`nlanguage = 4`r`nsave_data_dir = $(Join-Path $userDir 'save')`r`nsound_volume = 100`r`n" )
+    [IO.File]::WriteAllText( $userConf, "test_data = true`r`nplay_intro = false`r`nfullscreen = false`r`nwindow_scale = 2`r`nlanguage = 4`r`nsave_data_dir = $(Join-Path $userDir 'save')`r`nsound_volume = 100`r`n" )
 }
 if ( $SkipDataCheck )
 {
@@ -44,6 +49,8 @@ if ( $SkipDataCheck )
     $userText = [regex]::Replace( $userText, '(?m)^test_data\s*=.*$', 'test_data = false' )
     [IO.File]::WriteAllText( $userConf, $userText )
 }
+Write-Host "Profile: $Profile"
+Write-Host "Settings and saves: $userDir"
 $gameArguments = @( '--ini', $binDir, '--user', $userDir )
 if ( $NoSound )
 {

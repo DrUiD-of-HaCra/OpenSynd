@@ -31,6 +31,8 @@
 
 #include <SDL_image.h>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <format>
 #include "utf8.h"
 
@@ -52,6 +54,10 @@ SystemSDL::SystemSDL() {
     pCursorTexture_ = nullptr;
     pWindow_ = nullptr;
     pRenderer_ = nullptr;
+    cursor_visible_ = false;
+    cursor_x_ = cursor_y_ = 0;
+    update_cursor_ = false;
+    viewportActive_ = false;
 }
 
 SystemSDL::~SystemSDL() {
@@ -80,14 +86,17 @@ SystemSDL::~SystemSDL() {
     SDL_Quit();
 }
 
-void SystemSDL::initialize(bool fullscreen) {
+void SystemSDL::initialize(bool fullscreen, int windowScale, bool freeScaling, int windowWidth, int windowHeight) {
     LOG(Log::k_FLG_INFO, "SystemSDL", "initialize", ("initializing System SDL"))
 
     if (SDL_Init( SDL_INIT_VIDEO ) < 0) {
         throw InitializationFailedException(std::format("Critical error, SDL could not be initialized! SDL Error :  {}", SDL_GetError()));
     }
 
-    pWindow_ = createWindow(fullscreen);
+    // Preserve the complete image and use crisp pixels at any output size.
+    SDL_SetHint(SDL_HINT_RENDER_LOGICAL_SIZE_MODE, "letterbox");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    pWindow_ = createWindow(fullscreen, windowScale, freeScaling, windowWidth, windowHeight);
 
     if (pWindow_ == nullptr) {
         throw InitializationFailedException(std::format("Critical error, SDL could not be initialized! SDL Error :  {}", SDL_GetError()));
@@ -101,8 +110,7 @@ void SystemSDL::initialize(bool fullscreen) {
     // initialize the screen to black
     SDL_SetRenderDrawColor(pRenderer_, 0, 0, 0, 255);
     SDL_RenderClear(pRenderer_);
-    // in case we are fullscreen and did not specify dimensions
-    SDL_RenderSetLogicalSize(pRenderer_, fs_eng::kScreenWidth, fs_eng::kScreenHeight);
+    configureRenderer();
 
     // Init SDL_Image library
     int sdlImgFlags = IMG_INIT_PNG;
@@ -136,24 +144,97 @@ void SystemSDL::initialize(bool fullscreen) {
     SDL_StopTextInput();
 }
 
-SDL_Window * SystemSDL::createWindow(bool fullscreen) {
+void SystemSDL::configureRenderer() {
+    if (SDL_RenderSetLogicalSize(pRenderer_, fs_eng::kScreenWidth, fs_eng::kScreenHeight) < 0 ||
+        SDL_RenderSetIntegerScale(pRenderer_, freeScaling_ ? SDL_FALSE : SDL_TRUE) < 0) {
+        throw InitializationFailedException(std::format("Could not set screen scale: {}", SDL_GetError()));
+    }
+}
+
+SDL_Window * SystemSDL::createWindow(bool fullscreen, int windowScale, bool freeScaling, int windowWidth, int windowHeight) {
+    freeScaling_ = freeScaling;
     SDL_Window *sdlWindow = nullptr;
     if (fullscreen) {
-        sdlWindow = SDL_CreateWindow( "OpenSynd",
+        sdlWindow = SDL_CreateWindow("OpenSynd",
                              SDL_WINDOWPOS_UNDEFINED,
                              SDL_WINDOWPOS_UNDEFINED,
-                             0, 0,
+                             fs_eng::kScreenWidth, fs_eng::kScreenHeight,
                              SDL_WINDOW_FULLSCREEN_DESKTOP);
     } else {
-        sdlWindow = SDL_CreateWindow( "OpenSynd",
+        sdlWindow = SDL_CreateWindow("OpenSynd",
                           SDL_WINDOWPOS_UNDEFINED,
                           SDL_WINDOWPOS_UNDEFINED,
                           fs_eng::kScreenWidth, fs_eng::kScreenHeight,
-                          SDL_WINDOW_SHOWN
+                          SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
                           );
     }
 
+    if (sdlWindow) {
+        SDL_SetWindowMinimumSize(sdlWindow, fs_eng::kScreenWidth, fs_eng::kScreenHeight);
+        if (!fullscreen) {
+            if (freeScaling_) {
+                const Point2D maximum = getMaxWindowSize(sdlWindow);
+                SDL_SetWindowSize(sdlWindow,
+                    std::min(std::clamp(windowWidth, kScreenWidth, 16384), maximum.x),
+                    std::min(std::clamp(windowHeight, kScreenHeight, 16384), maximum.y));
+            } else {
+                const int scale = fitWindowScale(sdlWindow, windowScale);
+                windowScale_ = scale;
+                SDL_SetWindowSize(sdlWindow, fs_eng::kScreenWidth * scale, fs_eng::kScreenHeight * scale);
+                FSINFO(Log::k_FLG_GFX, "SystemSDL", "createWindow",
+                    ("Window scale: requested %d, using %d (%dx%d)", windowScale, scale,
+                     fs_eng::kScreenWidth * scale, fs_eng::kScreenHeight * scale));
+            }
+            SDL_SetWindowPosition(sdlWindow, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
+    }
     return sdlWindow;
+}
+
+Point2D SystemSDL::getMaxWindowSize(SDL_Window *window) {
+    SDL_Rect usable;
+    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(window), &usable) == 0) {
+        int top = 0, left = 0, bottom = 0, right = 0;
+        if (SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right) < 0) {
+            top = left = bottom = right = 0;
+        }
+        return {std::max(kScreenWidth, usable.w - left - right),
+                std::max(kScreenHeight, usable.h - top - bottom)};
+    }
+    return {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+}
+
+int SystemSDL::fitWindowScale(SDL_Window *window, int requestedScale) {
+    const Point2D maximum = getMaxWindowSize(window);
+    return std::min(std::clamp(requestedScale, 1, 8),
+                    std::min(maximum.x / kScreenWidth, maximum.y / kScreenHeight));
+}
+
+void SystemSDL::snapWindowSize(int width, int height) {
+    if (freeScaling_ || (SDL_GetWindowFlags(pWindow_) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MINIMIZED))) {
+        return;
+    }
+    int currentWidth, currentHeight;
+    SDL_GetWindowSize(pWindow_, &currentWidth, &currentHeight);
+    // Resizing creates more size events. Ignore stale events to prevent a loop.
+    if (width != currentWidth || height != currentHeight) {
+        return;
+    }
+    const float widthScale = static_cast<float>(width) / fs_eng::kScreenWidth;
+    const float heightScale = static_cast<float>(height) / fs_eng::kScreenHeight;
+    // Let either edge drive the resize, including when the other edge is fixed.
+    const float requested = std::abs(widthScale - windowScale_) >= std::abs(heightScale - windowScale_)
+        ? widthScale : heightScale;
+    windowScale_ = fitWindowScale(pWindow_, static_cast<int>(std::lround(requested)));
+    const int snappedWidth = fs_eng::kScreenWidth * windowScale_;
+    const int snappedHeight = fs_eng::kScreenHeight * windowScale_;
+    if (SDL_GetWindowFlags(pWindow_) & SDL_WINDOW_MAXIMIZED) {
+        SDL_RestoreWindow(pWindow_);
+    }
+    SDL_GetWindowSize(pWindow_, &currentWidth, &currentHeight);
+    if (currentWidth != snappedWidth || currentHeight != snappedHeight) {
+        SDL_SetWindowSize(pWindow_, snappedWidth, snappedHeight);
+    }
 }
 
 void SystemSDL::showError(const char *errorMsg) {
@@ -207,12 +288,26 @@ bool SystemSDL::resetRenderTarget() {
  * @return True if setting the viewport is ok
  */
 bool SystemSDL::setViewport(int x, int y, int width, int height) {
-    SDL_Rect rect {x, y, width, height};
-    if (SDL_RenderSetViewport(pRenderer_, &rect)) {
+    // SDL viewport origins are absolute, including the letterbox offset.
+    // Save/restore in output pixels to avoid rounding a fractional scale twice.
+    float sx, sy;
+    SDL_RenderGetScale(pRenderer_, &sx, &sy);
+    SDL_RenderSetScale(pRenderer_, 1.0f, 1.0f);
+    if (!viewportActive_) {
+        SDL_RenderGetViewport(pRenderer_, &viewportBeforeClip_);
+    }
+    SDL_Rect rect {viewportBeforeClip_.x + static_cast<int>(std::lround(x * sx)),
+                   viewportBeforeClip_.y + static_cast<int>(std::lround(y * sy)),
+                   static_cast<int>(std::lround(width * sx)),
+                   static_cast<int>(std::lround(height * sy))};
+    const int result = SDL_RenderSetViewport(pRenderer_, &rect);
+    SDL_RenderSetScale(pRenderer_, sx, sy);
+    if (result) {
         FSERR(Log::k_FLG_GFX, "SystemSDL", "setViewport", ("Critical error, Could not set viewport! SDL Error : %s", SDL_GetError()))
         return false;
     }
 
+    viewportActive_ = true;
     return true;
 }
     
@@ -221,11 +316,20 @@ bool SystemSDL::setViewport(int x, int y, int width, int height) {
  * @return True if ok
  */
 bool SystemSDL::resetViewport() {
-    if (SDL_RenderSetViewport(pRenderer_, nullptr)) {
+    if (!viewportActive_) {
+        return true;
+    }
+    float sx, sy;
+    SDL_RenderGetScale(pRenderer_, &sx, &sy);
+    SDL_RenderSetScale(pRenderer_, 1.0f, 1.0f);
+    const int result = SDL_RenderSetViewport(pRenderer_, &viewportBeforeClip_);
+    SDL_RenderSetScale(pRenderer_, sx, sy);
+    if (result) {
         FSERR(Log::k_FLG_GFX, "SystemSDL", "resetViewport", ("Critical error, Could not reset viewport! SDL Error : %s", SDL_GetError()))
         return false;
     }
 
+    viewportActive_ = false;
     return true;
 }
 
@@ -299,6 +403,12 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
         case SDL_QUIT:
             evtOut.quit.type = EVT_QUIT;
             break;
+        case SDL_WINDOWEVENT:
+            if (evtIn.window.windowID == SDL_GetWindowID(pWindow_) &&
+                evtIn.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                snapWindowSize(evtIn.window.data1, evtIn.window.data2);
+            }
+            break;
         case SDL_TEXTINPUT:
             {
             evtOut.key.type = EVT_KEY_DOWN;
@@ -369,14 +479,14 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
             break;
         case SDL_MOUSEBUTTONUP:
             evtOut.button.type = EVT_MSE_UP;
-            evtOut.button.x = evtIn.button.x;
+            evtOut.button.x = cursor_x_ = evtIn.button.x;
             evtOut.button.y = cursor_y_ = evtIn.button.y;
             evtOut.button.button = evtIn.button.button;
             evtOut.button.keyMods = keyModState_;
             break;
         case SDL_MOUSEBUTTONDOWN:
             evtOut.button.type = EVT_MSE_DOWN;
-            evtOut.button.x = evtIn.button.x;
+            evtOut.button.x = cursor_x_ = evtIn.button.x;
             evtOut.button.y = cursor_y_ = evtIn.button.y;
             evtOut.button.button = evtIn.button.button;
             evtOut.button.keyMods = keyModState_;
@@ -599,7 +709,14 @@ bool SystemSDL::loadCursorSprites() {
  * \return See SDL_GetMouseState.
  */
 uint32_t SystemSDL::getMousePos(Point2D &point) {
-    return SDL_GetMouseState(&(point.x), &(point.y));
+    int x, y;
+    const uint32_t state = SDL_GetMouseState(&x, &y);
+    float logicalX, logicalY;
+    SDL_RenderWindowToLogical(pRenderer_, x, y, &logicalX, &logicalY);
+    // Keep points in the bars outside the game, including just left/above it.
+    point.x = cursor_x_ = static_cast<int>(std::floor(logicalX));
+    point.y = cursor_y_ = static_cast<int>(std::floor(logicalY));
+    return state;
 }
 
 void SystemSDL::hideCursor() {

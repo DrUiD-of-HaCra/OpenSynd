@@ -49,6 +49,7 @@ protected:
     int loadButId_;
     /*! Id of the save button.*/
     int saveButId_;
+    int autosaveButIds_[3];
     /*! The id of the line currently being edited. -1 if no line selected.*/
     short editNameId_;
     /*! There are 10 text fields in the menu to enter file names.*/

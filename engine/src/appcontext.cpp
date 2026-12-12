@@ -24,6 +24,7 @@
 #include "fs-engine/appcontext.h"
 
 #include <locale>
+#include <algorithm>
 #include <format>
 
 #include "fs-utils/io/file.h"
@@ -35,6 +36,7 @@ namespace fs_eng {
 AppContext::AppContext() {
     time_for_click_ = 80;
     fullscreen_ = false;
+    windowScale_ = 1;
     playIntro_ = true;
     language_ = NULL;
     soundVolume_ = 0;
@@ -108,7 +110,7 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
 
     if (confExist) {
         // Load file
-        FSINFO(Log::k_FLG_IO, "AppContext", "readOrCreateUserConf", ("Reading user configuration from existing file: %s", userConfFullpath.c_str()));
+        FSINFO(Log::k_FLG_IO, "AppContext", "readOrCreateUserConf", ("Reading user configuration from existing file: %s", userConfFullpath.string().c_str()));
         std::ifstream in( userConfFullpath );
 
         if( !in ) {
@@ -119,9 +121,14 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
     }
 
     fullscreen_ = userConf.read("fullscreen", false);
+    windowScale_ = std::clamp(userConf.read("window_scale", 1), 1, 8);
+    freeScaling_ = userConf.read("free_scaling", false);
+    windowWidth_ = std::clamp(userConf.read("window_width", kScreenWidth), kScreenWidth, 16384);
+    windowHeight_ = std::clamp(userConf.read("window_height", kScreenHeight), kScreenHeight, 16384);
     playIntro_ = userConf.read("play_intro", true);
     test_files_ = userConf.read("test_data", true);
-    soundVolume_ = userConf.read("sound_volume", 100);
+    soundVolume_ = std::clamp( userConf.read( "sound_volume", 100 ), 0, 128 );
+    musicVolume_ = std::clamp( userConf.read( "music_volume", 100 ), 0, 128 );
     const int languageID = userConf.read("language", 0);
     std::string defaultDir;
     fs_utl::File::getDefaultSaveFolder(defaultDir);
@@ -132,6 +139,10 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
         // Save first ini file with default parameters
         FSINFO(Log::k_FLG_IO, "AppContext", "readConfiguration", ("Initializing user configuration file in %s\n", userConfFullpath.string().c_str()));
         userConf.add("fullscreen", fullscreen_);
+        userConf.add("window_scale", windowScale_);
+        userConf.add("free_scaling", freeScaling_);
+        userConf.add("window_width", windowWidth_);
+        userConf.add("window_height", windowHeight_);
         userConf.add("play_intro", playIntro_);
         userConf.add("test_data", test_files_);
         userConf.add("language", languageID);
@@ -146,19 +157,27 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
     readLanguage(languageID);
 }
 
-bool AppContext::updateUserConf(const ConfigFile& userConf, const std::filesystem::path userConfPath) {
-    try {
-        std::ofstream file(userConfPath.c_str(), std::ios::out | std::ios::trunc);
-        if (file) {
-            file << userConf;
-            file.close();
-        } else {
-            FSERR(Log::k_FLG_IO, "AppContext", "readConfiguration", ("Cannot write new configuration to file %s", userConfPath.string().c_str()))
+// Replace preferences only after the complete file has been written successfully.
+bool AppContext::updateUserConf( const ConfigFile& userConf, const std::filesystem::path userConfPath )
+{
+    const auto temporary = userConfPath.string( ) + ".tmp";
+    try
+    {
+        std::ofstream file( temporary, std::ios::out | std::ios::trunc );
+        if ( !file )
+        {
             return false;
         }
-        return true;
-    } catch (...) {
-        FSERR(Log::k_FLG_IO, "AppContext", "readConfiguration", ("Error while writing configuration to file"))
+        file << userConf;
+        file.close( );
+        if ( !file )
+        {
+            return false;
+        }
+        return fs_utl::File::replaceFile( temporary, userConfPath.string( ) );
+    }
+    catch ( ... )
+    {
         return false;
     }
 }
@@ -171,6 +190,31 @@ bool AppContext::updateUserConf(const ConfigFile& userConf, const std::filesyste
  * @throw InitializationFailedException if any problem during reading language file
  *
  */
+// Persist the complete basic settings selection without losing existing options.
+void AppContext::updatePreferences( bool fullscreen, int scale, int sound, int music )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    scale = std::clamp( scale, 1, 8 );
+    sound = std::clamp( sound, 0, 128 );
+    music = std::clamp( music, 0, 128 );
+    conf.add( "fullscreen", fullscreen );
+    conf.add( "window_scale", scale );
+    conf.add( "free_scaling", false );
+    conf.add( "sound_volume", sound );
+    conf.add( "music_volume", music );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save settings" );
+    }
+    fullscreen_ = fullscreen;
+    windowScale_ = scale;
+    freeScaling_ = false;
+    soundVolume_ = sound;
+    musicVolume_ = music;
+}
+
 void AppContext::readLanguage(const int languageId) {
     std::string filename;
         

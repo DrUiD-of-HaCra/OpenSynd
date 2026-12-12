@@ -91,7 +91,8 @@ public:
 
     virtual ~System() {}
 
-    virtual void initialize(bool fullscreen) = 0;
+    virtual void initialize(bool fullscreen, int windowScale = 1, bool freeScaling = false,
+                            int windowWidth = kScreenWidth, int windowHeight = kScreenHeight) = 0;
 
     // Display an error message in a visible way for the user
     virtual void showError(const char *errorMsg) = 0;

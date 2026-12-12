@@ -24,8 +24,12 @@
  */
 
 #include "core/gamecontroller.h"
+#include "core/savevalidation.h"
 
 #include <list>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
 
 #include "fs-utils/log/log.h"
 #include "fs-utils/io/file.h"
@@ -63,6 +67,7 @@ void GameController::destroy() {
 }
 
 bool GameController::reset() {
+    resumeMission_ = false;
     g_missionCtrl.destroyMission();
     // Reset default mods and weapons
     mods_.reset();
@@ -182,6 +187,7 @@ bool GameController::loadSelectedMission() {
 }
 
 void GameController::handle_mission_end(fs_knl::Mission *p_mission) {
+    if (!p_mission->claimCampaignSettlement()) return;
     uint32_t elapsed = p_mission->stats()->missionDuration();
     updateTime(elapsed);
 
@@ -233,7 +239,8 @@ void GameController::transferAgentToCryoChamber(fs_knl::Mission *pMission) {
     if (pMission->stats()->nbAgentCaptured() > 0 && pMission->completed()) {
         for (size_t i = pMission->getSquad()->size(); i < pMission->numPeds(); i++) {
             fs_knl::PedInstance *pPed = pMission->ped(i);
-            if (pPed->objGroupDef() == fs_knl::PedInstance::og_dmAgent) {
+            if (pPed->objGroupDef() == fs_knl::PedInstance::og_dmAgent &&
+                !pPed->isOurAgent() && !pPed->isDead() && pPed->isPersuaded()) {
                 fs_knl::Agent *pAg = agents().createAgent(false);
                 if (pAg) {
                     pPed->transferWeapons(*pAg);
@@ -350,20 +357,24 @@ int GameController::get_nb_mvt_for_active_synds(int nb_active_synds) {
 }
 
 bool GameController::saveGameToFile(int fileSlot, std::string name) {
-    LOG(Log::k_FLG_IO, "GameController", "saveGameToFile", ("Saving %s in slot %d", name.c_str(), fileSlot))
+    if (fileSlot < 0 || fileSlot >= 10) return false;
+    std::string path;
+    fs_utl::File::getFullPathForSaveSlot(fileSlot, path);
+    return saveCampaign(path, name, false);
+}
+
+bool GameController::saveCampaign(const std::string& path, const std::string& name, bool missionStart) {
 
     fs_utl::PortableFile outfile;
-    std::string path;
-
-    fs_utl::File::getFullPathForSaveSlot(fileSlot, path);
     LOG(Log::k_FLG_IO, "GameController", "saveGameToFile", ("Saving to file %s", path.c_str()))
 
-    outfile.open_to_overwrite(path.c_str());
+    const std::string temporary = path + ".tmp";
+    outfile.open_to_overwrite(temporary.c_str());
 
     if (outfile) {
         // write file format version
         outfile.write8(1); // major
-        outfile.write8(3); // minor
+        outfile.write8(4); // minor: selected region and checkpoint destination
 
         // Slot name is 31 characters long, nul-padded
         outfile.write_string(name, 31);
@@ -384,21 +395,37 @@ bool GameController::saveGameToFile(int fileSlot, std::string name) {
         // save researches
         // TODO move in sesion saveToFile
         g_Session.researchManager().saveToFile(outfile);
+        outfile.write8(g_Session.getSelectedBlockId());
+        outfile.write8(missionStart ? 1 : 0);
 
-        return true;
+        if (!outfile.closeAfterWrite()) return false;
+        return fs_utl::File::replaceFile(temporary, path);
     }
 
     return false;
 }
 
 bool GameController::loadGameFromFile(int fileSlot) {
-
+    if (fileSlot < 0 || fileSlot >= 10) return false;
     std::string path;
+    fs_utl::File::getFullPathForSaveSlot(fileSlot, path);
+    return loadCampaign(path);
+}
+
+bool GameController::loadCampaign(const std::string& path) {
     fs_utl::PortableFile infile;
 
-    fs_utl::File::getFullPathForSaveSlot(fileSlot, path);
-
-    infile.open_to_read(path.c_str());
+    std::ifstream source(path, std::ios::binary | std::ios::ate);
+    if (!source) return false;
+    const auto length=source.tellg();
+    if (length<=0 || length>16*1024*1024) return false;
+    std::string snapshot(static_cast<size_t>(length),'\0');
+    source.seekg(0); source.read(snapshot.data(),length);
+    if (!source || !validateCampaignSave(snapshot)) {
+        FSERR(Log::k_FLG_IO,"GameController","loadGameFromFile",("Invalid campaign save; current session preserved."));
+        return false;
+    }
+    infile.open_to_read_bytes(std::move(snapshot));
 
     if (infile) {
         // FIXME: detect original game saves
@@ -409,7 +436,7 @@ bool GameController::loadGameFromFile(int fileSlot) {
         fs_utl::FormatVersion v(vMaj, vMin);
 
         // validate that this is a supported version.
-        if (v.gt(1,3)) {
+        if (!infile || vMaj != 1 || vMin > 4) {
             FSERR(Log::k_FLG_IO, "GameController", "loadGameFromFile", ("Cannot load file, unsupported version %d.%d", vMaj, vMin))
             return false;
         }
@@ -419,7 +446,7 @@ bool GameController::loadGameFromFile(int fileSlot) {
             infile.set_system_endian();
         }
 
-        reset();
+        if (!reset()) return false;
 
         // Read slot name
         std::string slotName;
@@ -428,24 +455,94 @@ bool GameController::loadGameFromFile(int fileSlot) {
         // v1.1: 31 characters.
         slotName = infile.read_string((v == 0x0100) ? 25 : 31, true);
 
-        g_Session.loadFromFile(infile, v);
+        if (!g_Session.loadFromFile(infile, v)) return false;
 
         // Weapons
-        weaponManager().loadFromFile(infile, v);
+        if (!weaponManager().loadFromFile(infile, v)) return false;
 
         // Mods
-        mods().loadFromFile(infile, v);
+        if (!mods().loadFromFile(infile, v)) return false;
 
         // Agents
-        agents().loadFromFile(infile, v);
+        if (!agents().loadFromFile(infile, v)) return false;
 
         // Research
-        g_Session.researchManager().loadFromFile(infile, v);
-
-        return true;
+        if (!g_Session.researchManager().loadFromFile(infile, v)) return false;
+        if (vMin >= 4) {
+            g_Session.setSelectedBlockId(infile.read8());
+            resumeMission_ = infile.read8() != 0;
+        }
+        return bool(infile);
     }
 
     return false;
+}
+
+namespace {
+std::string autosavePath(int index) {
+    std::string path;
+    fs_utl::File::getFullPathForSaveSlot(0, path);
+    return (std::filesystem::path(path).parent_path() / ("autosave" + std::to_string(index) + ".fsg")).string();
+}
+bool validSave(const std::string& path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) return false;
+    const auto size = file.tellg();
+    if (size <= 0 || size > 16*1024*1024) return false;
+    std::string bytes(static_cast<size_t>(size), '\0');
+    file.seekg(0); file.read(bytes.data(), size);
+    return bool(file) && validateCampaignSave(bytes);
+}
+std::string latestSave() {
+    std::string latest;
+    std::filesystem::file_time_type time{};
+    auto consider = [&](const std::string& path) {
+        std::error_code error;
+        const auto modified = std::filesystem::last_write_time(path, error);
+        if (!error && (latest.empty() || modified > time) && validSave(path)) {
+            latest = path; time = modified;
+        }
+    };
+    for (int i=0; i<3; ++i) consider(autosavePath(i));
+    for (int i=0; i<10; ++i) {
+        std::string path; fs_utl::File::getFullPathForSaveSlot(i, path); consider(path);
+    }
+    return latest;
+}
+}
+
+bool GameController::hasAutosave(int index) const {
+    return index >= 0 && index < 3 && validSave(autosavePath(index));
+}
+bool GameController::loadAutosave(int index) {
+    return index >= 0 && index < 3 && loadCampaign(autosavePath(index));
+}
+bool GameController::hasContinue() const { return !latestSave().empty(); }
+bool GameController::continueGame() {
+    const auto path = latestSave();
+    return !path.empty() && loadCampaign(path);
+}
+bool GameController::saveMissionCheckpoint() {
+    // Accept in the preparation screen can change squad, equipment and funds.
+    // Persist that new deployment even when preparation began from a checkpoint.
+    if (!saveAutosave(true)) return false;
+    resumeMission_ = false;
+    return true;
+}
+bool GameController::saveCampaignCheckpoint() { return saveAutosave(false); }
+bool GameController::saveAutosave(bool missionStart) {
+    const auto pending = autosavePath(0) + ".pending";
+    if (!saveCampaign(pending, missionStart ? "Before mission" : "After mission", missionStart) || !validSave(pending)) return false;
+    // Copy through a temporary file so a failed history update preserves its slot.
+    for (int i=1; i>=0; --i) {
+        if (!hasAutosave(i)) continue;
+        const auto history = autosavePath(i+1);
+        std::error_code error;
+        std::filesystem::copy_file(autosavePath(i), history + ".tmp",
+                                  std::filesystem::copy_options::overwrite_existing, error);
+        if (error || !fs_utl::File::replaceFile(history + ".tmp", history)) return false;
+    }
+    return fs_utl::File::replaceFile(pending, autosavePath(0));
 }
 
 void GameController::cheatFunds() {
@@ -487,11 +584,11 @@ void GameController::cheatAnyMission() {
 }
 
 void GameController::cheatResurrectAgents() {
-    // TODO: Implement cheatResurrectAgents()
+    FSINFO(Log::k_FLG_GAME, "GameController", "cheat", ("NUK THEM unlocks missions; resurrection is not implemented."));
 }
 
 void GameController::cheatOwnAllCountries() {
-    // TODO: Implement cheatOwnAllCountries()
+    FSERR(Log::k_FLG_GAME, "GameController", "cheat", ("OWN THEM is not implemented; campaign unchanged."));
 }
 
 void GameController::cheatAccelerateTime() {

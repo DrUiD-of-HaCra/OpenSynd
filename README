@@ -11,7 +11,12 @@ existing 2D game. Isometric 3D is a longer-term direction.
 ## Current stage
 
 Development is being published in stages. This snapshot establishes
-OpenSynd's identity, a Windows x64 build and fixes for loading VOC audio.
+campaign checkpoints, New Game / Continue Game, three autosave slots,
+and basic display/audio settings. It is a local review candidate for stage 3.
+Continue returns a pre-mission save to squad preparation; Accept saves your
+new equipment before loading the mission. Post-mission saves return to the
+world map. These saves preserve campaign checkpoints, not live mission state.
+Display settings take effect after restart; audio levels apply immediately.
 Further gameplay and visual changes will follow in later imports.
 This is an early development snapshot, not a finished release.
 
@@ -57,6 +62,9 @@ the inherited data checksum check, which can reject GOG files. It does
 not remove the requirement for original game data or verify every mission.
 
 The executable is `build/windows-x64-release/game/opensynd.exe`.
+Settings and saves for the default review profile are kept in
+`build/playtest-profiles/review/`. Use `-Profile another_name` with run.ps1
+to start a separate test profile without deleting existing saves.
 The existing `freesynd.ini` and user/save configuration names are retained.
 For a Debug build, pass `-Configuration Debug` to both scripts.
 To build and run the automated tests, use `.\build.ps1 -Test`.

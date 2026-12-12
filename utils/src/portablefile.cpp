@@ -71,19 +71,33 @@ PortableFile::PortableFile()
 {
 }
 
+void PortableFile::open_to_read_bytes(std::string bytes) {
+    memory_.str(std::move(bytes)); memory_.clear(); stream_ = &memory_;
+}
+
 void PortableFile::open_to_read(const char *path)
 {
+    stream_ = &f_;
     f_.open(path, std::ios::in | std::ios::binary);
 }
 
 void PortableFile::open_to_write(const char *path)
 {
+    stream_ = &f_;
     f_.open(path, std::ios::out | std::ios::binary);
 }
 
 void PortableFile::open_to_overwrite(const char *path)
 {
+    stream_ = &f_;
     f_.open(path, std::ios::out | std::ios::binary | std::ios::trunc);
+}
+
+bool PortableFile::closeAfterWrite() {
+    stream_->flush();
+    const bool written = stream_->good();
+    f_.close();
+    return written && !stream_->fail();
 }
 
 bool PortableFile::big_endian() const
@@ -103,32 +117,32 @@ void PortableFile::set_system_endian()
 
 bool PortableFile::operator !() const
 {
-    return !f_.good();
+    return !stream_->good();
 }
 
 PortableFile::operator bool() const
 {
-    return f_.good();
+    return stream_->good();
 }
 
 void PortableFile::skip(int64_t bytes_forward)
 {
-    f_.seekg(bytes_forward, std::ios::cur);
+    stream_->seekg(bytes_forward, std::ios::cur);
 }
 
 void PortableFile::seek(int64_t byte_position)
 {
-    f_.seekg(byte_position, std::ios::beg);
+    stream_->seekg(byte_position, std::ios::beg);
 }
 
 void PortableFile::rewind(int64_t bytes_backward)
 {
-    f_.seekg(-bytes_backward, std::ios::cur);
+    stream_->seekg(-bytes_backward, std::ios::cur);
 }
 
 int64_t PortableFile::offset()
 {
-    return f_.tellg();
+    return stream_->tellg();
 }
 
 void PortableFile::write64(uint64_t value)
@@ -136,7 +150,7 @@ void PortableFile::write64(uint64_t value)
     if (system_big_endian != big_endian_) {
         value = swap64(value);
     }
-    f_.write((const char *)&value, 8);
+    stream_->write((const char *)&value, 8);
 }
 
 void PortableFile::write32(uint32_t value)
@@ -144,7 +158,7 @@ void PortableFile::write32(uint32_t value)
     if (system_big_endian != big_endian_) {
         value = swap32(value);
     }
-    f_.write((const char *)&value, 4);
+    stream_->write((const char *)&value, 4);
 }
 
 void PortableFile::write16(uint16_t value)
@@ -152,18 +166,18 @@ void PortableFile::write16(uint16_t value)
     if (system_big_endian != big_endian_) {
         value = swap16(value);
     }
-    f_.write((const char *)&value, 2);
+    stream_->write((const char *)&value, 2);
 }
 
 void PortableFile::write8(uint8_t value)
 {
-    f_.write((const char *)&value, 1);
+    stream_->write((const char *)&value, 1);
 }
 
 void PortableFile::write8b(bool value)
 {
     uint8_t u8 = value ? 1 : 0;
-    f_.write((const char *)&u8, 1);
+    stream_->write((const char *)&u8, 1);
 }
 
 void PortableFile::write_float(float value)
@@ -182,31 +196,31 @@ void PortableFile::write_double(double value)
 void PortableFile::write_string(const std::string& value, size_t length)
 {
     if (length > value.size()) {
-        f_.write(value.c_str(), (long int) value.size());
+        stream_->write(value.c_str(), (long int) value.size());
         write_zeros(length - value.size());
     } else {
-        f_.write(value.c_str(), (long int) length);
+        stream_->write(value.c_str(), (long int) length);
     }
 }
 
 void PortableFile::write_variable_string(const std::string& value, bool nul_terminate)
 {
-    f_.write(value.c_str(), (long int) value.size());
-    if (nul_terminate) f_.put(0);
+    stream_->write(value.c_str(), (long int) value.size());
+    if (nul_terminate) stream_->put(0);
 }
 
 void PortableFile::write_zeros(size_t length)
 {
     size_t i;
     for (i = 0; i < length; i++) {
-        f_.put(0);
+        stream_->put(0);
     }
 }
 
 uint64_t PortableFile::read64()
 {
     uint64_t value = 0;
-    f_.read((char *)&value, 8);
+    stream_->read((char *)&value, 8);
     if (system_big_endian != big_endian_) {
         value = swap64(value);
     }
@@ -216,7 +230,7 @@ uint64_t PortableFile::read64()
 uint32_t PortableFile::read32()
 {
     uint32_t value = 0;
-    f_.read((char *)&value, 4);
+    stream_->read((char *)&value, 4);
     if (system_big_endian != big_endian_) {
         value = swap32(value);
     }
@@ -237,7 +251,7 @@ int32_t PortableFile::reads32() {
 uint16_t PortableFile::read16()
 {
     uint16_t value = 0;
-    f_.read((char *)&value, 2);
+    stream_->read((char *)&value, 2);
     if (system_big_endian != big_endian_) {
         value = swap16(value);
     }
@@ -247,14 +261,14 @@ uint16_t PortableFile::read16()
 uint8_t PortableFile::read8()
 {
     uint8_t value = 0;
-    f_.read((char *)&value, 1);
+    stream_->read((char *)&value, 1);
     return value;
 }
 
 bool PortableFile::read8b()
 {
     uint8_t u8 = 0;
-    f_.read((char *)&u8, 1);
+    stream_->read((char *)&u8, 1);
     return (u8 != 0);
 }
 
@@ -279,11 +293,11 @@ std::string PortableFile::read_string()
 {
     std::string value;
     char buf[256];
-    while (f_.good()) {
-        f_.get(buf, 256, '\0');
-        size_t n = (size_t) f_.gcount();
+    while (stream_->good()) {
+        stream_->get(buf, 256, '\0');
+        size_t n = (size_t) stream_->gcount();
         value.append(buf, n);
-        if (f_.peek() == '\0') {
+        if (stream_->peek() == '\0') {
             break;
         }
     }
@@ -295,12 +309,12 @@ std::string PortableFile::read_string(int length, bool strip_nul)
 {
     std::string value;
     char buf[256];
-    while (f_.good() && length) {
+    while (stream_->good() && length) {
         int n = (length < 256) ? length : 256;
-        f_.read(buf, n);
+        stream_->read(buf, n);
         length -= n;
-        value.append(buf, (uint32_t)f_.gcount());
-        if (f_.fail()) break;
+        value.append(buf, (uint32_t)stream_->gcount());
+        if (stream_->fail()) break;
     }
 
     if (strip_nul) {

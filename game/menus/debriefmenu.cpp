@@ -112,6 +112,9 @@ bool DebriefMenu::handleBeforeShow() {
     updateStatsFields(pMission);
 
     checkNewWeaponFound();
+    if (!g_gameCtrl.saveCampaignCheckpoint()) {
+        addStatic(0, 320, fs_eng::kScreenWidth, "AUTOSAVE FAILED - SAVE MANUALLY", fs_eng::FontManager::SIZE_2, true);
+    }
 
     return true;
 }

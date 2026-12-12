@@ -1,7 +1,8 @@
 param(
     [ValidateSet( 'Release', 'Debug' )]
     [string]$Configuration = 'Release',
-    [switch]$Test
+    [switch]$Test,
+    [string]$DependencyCache = ''
 )
 $ErrorActionPreference = 'Stop'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -45,7 +46,14 @@ if ( !(Test-Path -LiteralPath $conan) )
     }
 }
 $env:PATH = "$(Join-Path $venv 'Scripts');$env:PATH"
-$env:CONAN_HOME = Join-Path $PSScriptRoot 'build/conan-cache'
+$env:CONAN_HOME = if ( $DependencyCache )
+{
+    [IO.Path]::GetFullPath( $DependencyCache )
+}
+else
+{
+    Join-Path $PSScriptRoot 'build/conan-cache'
+}
 $buildDir = Join-Path $PSScriptRoot "build/windows-x64-$($Configuration.ToLowerInvariant())"
 & $cmake -S $PSScriptRoot -B $buildDir -G Ninja `
     "-DCMAKE_BUILD_TYPE=$Configuration" "-DCMAKE_MAKE_PROGRAM=$ninja" `
@@ -59,7 +67,7 @@ if ( $LASTEXITCODE -ne 0 )
 $targets = @( 'opensynd' )
 if ( $Test )
 {
-    $targets += @( 'test-engine', 'test-kernel', 'audio_test' )
+    $targets += @( 'test-engine', 'test-kernel', 'audio_test', 'campaign_test', 'display_test', 'settings_test' )
 }
 & $cmake --build $buildDir --target $targets --parallel 8
 if ( $LASTEXITCODE -ne 0 )

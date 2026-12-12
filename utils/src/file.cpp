@@ -31,6 +31,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <charconv>
 
 #include "CRC.h"
 
@@ -169,11 +170,11 @@ static bool getResourcePath(fs::path& resourcePath) {
         File::getIniFullPath(iniFolder, iniPath);
 
         if (!fs::exists(iniPath)) {
-            FSERR(Log::k_FLG_IO, "File", "getFreesyndConf", ("Cannot find configuration file %s.", iniPath.c_str()));
+            FSERR(Log::k_FLG_IO, "File", "getFreesyndConf", ("Cannot find configuration file %s.", iniPath.string().c_str()));
             return false;
         } else {
-            FSINFO(Log::k_FLG_IO, "File", "getFreesyndConf", ("Reading configuration from file %s.", iniPath.c_str()));
-            std::ifstream in( iniPath.c_str() );
+            FSINFO(Log::k_FLG_IO, "File", "getFreesyndConf", ("Reading configuration from file %s.", iniPath.string().c_str()));
+            std::ifstream in( iniPath.string().c_str() );
 
             if( !in ) {
                 return false;
@@ -302,6 +303,17 @@ static bool getResourcePath(fs::path& resourcePath) {
     /*!
     * \return NULL if file cannot be read.
     */
+bool File::replaceFile(const std::string& temporary, const std::string& destination) {
+#ifdef _WIN32
+        return MoveFileExW(fs::path(temporary).c_str(), fs::path(destination).c_str(),
+                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+        std::error_code error;
+        fs::rename(temporary, destination, error);
+        return !error;
+#endif
+    }
+
     uint8 *File::loadOriginalFileToMem(const std::string& filename, size_t &filesize) {
         // try lowercase, then uppercase.
         FILE *fp = fopen(getOriginalDataFullPath(filename, false).c_str(), "rb");
@@ -452,10 +464,11 @@ static bool getResourcePath(fs::path& resourcePath) {
     void File::addSaveFilenameAtIndex(const fs::path& filename, std::vector<std::string> &files) {
 
         if (filename.extension().compare(".fsg") == 0) {
-            std::istringstream iss( filename.stem().string() );
-            size_t index;
-            iss >> index;
-            if (index < 10) {
+            const std::string stem = filename.stem().string();
+            size_t index = 0;
+            const auto parsed = std::from_chars(stem.data(), stem.data() + stem.size(), index);
+            if (parsed.ec == std::errc{} && parsed.ptr == stem.data() + stem.size()
+                && index < 10 && index < files.size()) {
                 fs_utl::PortableFile infile;
                 infile.open_to_read(filename.string().c_str());
 
@@ -466,10 +479,9 @@ static bool getResourcePath(fs::path& resourcePath) {
                     unsigned char vMin = infile.read8();
                     fs_utl::FormatVersion v(vMaj, vMin);
                     // Read slot name
-                    if (v == 0x0100) {
-                        files[index] = infile.read_string(25, true);
-                    } else {
-                        files[index] = infile.read_string(31, true);
+                    if (vMaj == 1 && vMin <= 4) {
+                        const std::string name = infile.read_string(vMin == 0 ? 25 : 31, true);
+                        if (infile) files[index] = name;
                     }
                 }
             }

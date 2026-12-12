@@ -40,6 +40,12 @@ LoadingMenu::LoadingMenu(fs_eng::MenuManager * m):fs_eng::Menu(m, fs_game_menus:
 bool LoadingMenu::handleTick(uint32_t elapsed)
 {
     if (do_load_) {
+        if (!g_gameCtrl.saveMissionCheckpoint()) {
+            do_load_ = false;
+            saveFailed_ = true;
+            addStatic(0, 220, fs_eng::kScreenWidth, "AUTOSAVE FAILED - ESC TO RETURN", fs_eng::FontManager::SIZE_2, true);
+            return true;
+        }
         // Loads mission
         if (!g_gameCtrl.loadSelectedMission()) {
             // there was a problem during loading the mission => quit game
@@ -49,7 +55,7 @@ bool LoadingMenu::handleTick(uint32_t elapsed)
         do_load_ = false;
     }
 
-    if (timer_.update(elapsed) && g_missionCtrl.mission()) {
+    if (!saveFailed_ && timer_.update(elapsed) && g_missionCtrl.mission()) {
         menu_manager_->gotoMenu(fs_game_menus::kMenuIdGameplay);
     }
 

@@ -33,6 +33,7 @@
 #include "menus/loadingmenu.h"
 #include "menus/gameplaymenu.h"
 #include "menus/debriefmenu.h"
+#include "menus/settingsmenu.h"
 #include "fs-engine/menus/flimenu.h"
 #include "fs-utils/log/log.h"
 
@@ -199,6 +200,8 @@ fs_eng::Menu * GameMenuFactory::createCustomMenu(const int menuId) {
 
     if (menuId == fs_game_menus::kMenuIdMain) {
         pMenu =  new MainMenu(pManager_);
+    } else if (menuId == fs_game_menus::kMenuIdSettings) {
+        pMenu = new SettingsMenu(pManager_);
     } else if (menuId == fs_game_menus::kMenuIdBrief) {
         pMenu =  new BriefMenu(pManager_);
     } else if (menuId == fs_game_menus::kMenuIdConf) {

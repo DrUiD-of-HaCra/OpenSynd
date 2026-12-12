@@ -130,7 +130,8 @@ bool BaseApp::initialize() {
             context_->deactivateTestFlag();
         }
 
-        system_->initialize(context_->isFullScreen());
+        system_->initialize(context_->isFullScreen(), context_->getWindowScale(), context_->isFreeScaling(),
+                            context_->getWindowWidth(), context_->getWindowHeight());
 
         menus_.initialize(isLoadIntroResources());
 
@@ -142,6 +143,10 @@ bool BaseApp::initialize() {
         soundManager_.initialize(system_->getAudio(), param.isSoundDisabled(), isLoadIntroResources());
 
         music_.initialize(param.isSoundDisabled(), system_->getAudio());
+        if ( system_->getAudio( )->isInitialized( ) )
+        {
+            system_->getAudio( )->setMusicVolume( context_->getMusicVolume( ) );
+        }
 
         bool resInit = doInitialize();
         if (resInit) {

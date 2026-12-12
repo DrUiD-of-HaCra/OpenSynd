@@ -36,8 +36,9 @@ public:
     void handleAction(const ActionDesc &action) override;
 
 protected:
-    /*! Id of the reset button.*/
-    int resetButId_;
+    /*! Ids of the new game and continue buttons.*/
+    int newGameButId_;
+    int continueButId_;
     /*! Id of the quit button.*/
     int quitButId_;
 };

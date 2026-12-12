@@ -46,12 +46,22 @@ public:
     void readConfiguration(const std::string& iniPath, const std::string& userConfFolder);
 
     bool isFullScreen() { return fullscreen_; }
+    int getWindowScale() const { return windowScale_; }
+    bool isFreeScaling() const { return freeScaling_; }
+    int getWindowWidth() const { return windowWidth_; }
+    int getWindowHeight() const { return windowHeight_; }
 
     bool isPlayIntro() { return playIntro_; }
 
     bool isTestFiles() { return test_files_; }
     //! Return the sound volume parameter
     int getSoundVolume() { return soundVolume_; }
+
+    // Return the persistent music level.
+    int getMusicVolume( ) const { return musicVolume_; }
+
+    // Save basic preferences before changing their in-memory values.
+    void updatePreferences( bool fullscreen, int scale, int sound, int music );
 
     //! Sets the intro flag to false in the config file
     void updateIntroFlag();
@@ -75,6 +85,10 @@ private:
 private:
     /*! True means the game will run in fullscreen. */
     bool fullscreen_;
+    int windowScale_;
+    bool freeScaling_ = false;
+    int windowWidth_ = kScreenWidth;
+    int windowHeight_ = kScreenHeight;
     /*! True means the intro will be played.*/
     bool playIntro_;
     /*! Time range between mouse up and down that is treated as click,
@@ -88,6 +102,7 @@ private:
     fs_eng::FS_Lang curr_language_;
     //! Volume of sound : from 0 to 128
     int soundVolume_;
+    int musicVolume_ = 100;
 };
 
 }

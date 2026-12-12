@@ -26,6 +26,7 @@
 
 namespace fs_game_menus {
     static const int kMenuIdMain = 0;
+    static const int kMenuIdSettings = 17;
     static const int kMenuIdBrief = 1;
     static const int kMenuIdConf = 2;
     static const int kMenuIdDebrief = 3;

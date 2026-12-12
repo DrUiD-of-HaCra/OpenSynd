@@ -39,6 +39,7 @@ public:
 protected:
     /*! This is a flag to load the mission only once.*/
     bool do_load_;
+    bool saveFailed_ = false;
     /*! This timer is used to be sure we can see the loading screen.
      * We don't want the application to be too fast!
      */
