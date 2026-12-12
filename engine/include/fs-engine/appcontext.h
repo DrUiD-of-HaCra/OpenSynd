@@ -63,6 +63,9 @@ public:
     // Save basic preferences before changing their in-memory values.
     void updatePreferences( bool fullscreen, int scale, int sound, int music );
 
+    // Save the scaling mode without changing other preferences.
+    void updateFreeScaling( bool enabled );
+
     //! Sets the intro flag to false in the config file
     void updateIntroFlag();
     //! Sets the test files flag to false in the config file

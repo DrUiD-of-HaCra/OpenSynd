@@ -19,10 +19,11 @@ public:
         cursorOnShow_ = kMenuCursor;
         addStatic( 0, 40, 640, "SETTINGS", fs_eng::FontManager::SIZE_4, false );
         fullscreenButton_ = addOption( 170, 110, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        scaleButton_ = addOption( 170, 150, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        soundButton_ = addOption( 170, 190, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        musicButton_ = addOption( 170, 230, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        addStatic( 120, 280, 440, "DISPLAY: RESTART TO APPLY", fs_eng::FontManager::SIZE_1, false );
+        scalingButton_ = addOption( 170, 145, 340, 25, "", fs_eng::FontManager::SIZE_2 );
+        scaleButton_ = addOption( 170, 180, 340, 25, "", fs_eng::FontManager::SIZE_2 );
+        soundButton_ = addOption( 170, 215, 340, 25, "", fs_eng::FontManager::SIZE_2 );
+        musicButton_ = addOption( 170, 250, 340, 25, "", fs_eng::FontManager::SIZE_2 );
+        addStatic( 120, 290, 440, "DISPLAY: RESTART TO APPLY", fs_eng::FontManager::SIZE_1, false );
         addOption( 201, 330, 300, 25, "BACK", fs_eng::FontManager::SIZE_3, fs_game_menus::kMenuIdMain, true, false );
         refreshLabels( );
     }
@@ -37,6 +38,20 @@ public:
     // Save first, then apply audio so a failed save leaves the previous setting intact.
     void handleAction( const ActionDesc& action ) override
     {
+        if ( action.id == scalingButton_ )
+        {
+            try
+            {
+                g_Ctx.updateFreeScaling( !g_Ctx.isFreeScaling( ) );
+                error_.clear( );
+            }
+            catch ( const std::exception& )
+            {
+                error_ = "COULD NOT SAVE SETTING";
+            }
+            refreshLabels( );
+            return;
+        }
         bool fullscreen = g_Ctx.isFullScreen( );
         int scale = g_Ctx.getWindowScale( );
         int sound = g_Ctx.getSoundVolume( );
@@ -94,6 +109,8 @@ private:
     void refreshLabels( )
     {
         getOption( fullscreenButton_ )->setText( g_Ctx.isFullScreen( ) ? "FULLSCREEN: ON" : "FULLSCREEN: OFF", false );
+        getOption( scalingButton_ )->setText( g_Ctx.isFreeScaling( ) ? "SCALING: SCALE TO FIT" : "SCALING: INTEGER", false );
+        getOption( scaleButton_ )->setWidgetEnabled( !g_Ctx.isFreeScaling( ) );
         const auto scale = "WINDOW SCALE: " + std::to_string( g_Ctx.getWindowScale( ) ) + "X";
         const auto sound = "SOUND: " + std::to_string( g_Ctx.getSoundVolume( ) * 100 / 128 ) + "%";
         const auto music = "MUSIC: " + std::to_string( g_Ctx.getMusicVolume( ) * 100 / 128 ) + "%";
@@ -103,6 +120,7 @@ private:
     }
 
     int fullscreenButton_;
+    int scalingButton_;
     int scaleButton_;
     int soundButton_;
     int musicButton_;

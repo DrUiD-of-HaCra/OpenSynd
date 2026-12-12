@@ -41,12 +41,26 @@ int main( )
         {
             fs_eng::AppContext context;
             context.readConfiguration( folder.string( ), folder.string( ) );
+            require( !context.isFreeScaling( ), "integer scaling remains the default" );
+            context.updateFreeScaling( true );
             context.updatePreferences( true, 3, 32, 128 );
+            require( context.isFreeScaling( ), "other preferences preserve scale to fit" );
             require( context.isFullScreen( ) && context.getWindowScale( ) == 3, "display preferences applied" );
             require( context.getSoundVolume( ) == 32 && context.getMusicVolume( ) == 128, "audio preferences applied" );
             const auto before = read( config );
             std::filesystem::create_directory( folder / "user.conf.tmp" );
             bool failed = false;
+            try
+            {
+                context.updateFreeScaling( false );
+            }
+            catch ( const std::exception& )
+            {
+                failed = true;
+            }
+            require( failed, "blocked temporary write reported" );
+            require( context.isFreeScaling( ), "failed save preserves scaling mode" );
+            failed = false;
             try
             {
                 context.updatePreferences( false, 1, 0, 0 );
@@ -55,7 +69,7 @@ int main( )
             {
                 failed = true;
             }
-            require( failed, "blocked temporary write reported" );
+            require( failed, "blocked preferences write reported" );
             require( read( config ) == before, "failed save preserves existing file" );
             require( context.isFullScreen( ) && context.getWindowScale( ) == 3, "failed save preserves display state" );
             require( context.getSoundVolume( ) == 32 && context.getMusicVolume( ) == 128, "failed save preserves audio state" );
@@ -66,7 +80,14 @@ int main( )
             restored.readConfiguration( folder.string( ), folder.string( ) );
             require( restored.isFullScreen( ) && restored.getWindowScale( ) == 3, "display restored after restart" );
             require( restored.getSoundVolume( ) == 32 && restored.getMusicVolume( ) == 128, "audio restored after restart" );
+            require( restored.isFreeScaling( ), "scale to fit restored after restart" );
+            restored.updateFreeScaling( false );
             restored.updatePreferences( false, 2, 64, 96 );
+        }
+        {
+            fs_eng::AppContext restored;
+            restored.readConfiguration( folder.string( ), folder.string( ) );
+            require( !restored.isFreeScaling( ), "integer scaling restored after restart" );
         }
         require( read( config ).find( "custom_keep" ) != std::string::npos, "unrelated preferences retained" );
         std::cout << "PASS: settings persistence and failed-write rollback\n";

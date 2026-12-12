@@ -190,6 +190,20 @@ bool AppContext::updateUserConf( const ConfigFile& userConf, const std::filesyst
  * @throw InitializationFailedException if any problem during reading language file
  *
  */
+// Persist the scaling mode; the renderer applies it on the next launch.
+void AppContext::updateFreeScaling( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "free_scaling", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save scaling mode" );
+    }
+    freeScaling_ = enabled;
+}
+
 // Persist the complete basic settings selection without losing existing options.
 void AppContext::updatePreferences( bool fullscreen, int scale, int sound, int music )
 {
@@ -201,7 +215,7 @@ void AppContext::updatePreferences( bool fullscreen, int scale, int sound, int m
     music = std::clamp( music, 0, 128 );
     conf.add( "fullscreen", fullscreen );
     conf.add( "window_scale", scale );
-    conf.add( "free_scaling", false );
+    conf.add( "free_scaling", freeScaling_ );
     conf.add( "sound_volume", sound );
     conf.add( "music_volume", music );
     if ( !updateUserConf( conf, path ) )
@@ -210,7 +224,6 @@ void AppContext::updatePreferences( bool fullscreen, int scale, int sound, int m
     }
     fullscreen_ = fullscreen;
     windowScale_ = scale;
-    freeScaling_ = false;
     soundVolume_ = sound;
     musicVolume_ = music;
 }
