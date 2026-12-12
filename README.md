@@ -41,19 +41,23 @@ greatest games of all time.
 
 ## Current stage
 
-Development is being published in stages. This snapshot establishes
-campaign checkpoints, New Game / Continue Game, three autosave slots,
-and basic display/audio settings. It is a local review candidate for stage 3.
-Continue returns a pre-mission save to squad preparation; Accept saves your
-new equipment before loading the mission. Post-mission saves return to the
-world map. These saves preserve campaign checkpoints, not live mission state.
-Use APPLY in Settings to apply display changes without restarting the game.
-Selections are saved when changed; audio levels apply immediately.
-Settings offers INTEGER or SCALE TO FIT scaling. Both preserve aspect ratio;
-SCALE TO FIT also allows fractional scaling to fill the available area.
-The saved window multiplier applies only to INTEGER mode.
+Development is being published in stages. This is the local review
+candidate for stage 3, an early development snapshot rather than a finished release.
+
+- New Game / Continue Game and campaign checkpoints.
+- Three autosave slots.
+- Continue opens squad preparation for pre-mission saves; Accept saves
+  the updated equipment before loading the mission.
+- Post-mission saves return to the world map. Saves preserve campaign
+  checkpoints, not the state of a running mission.
+- Basic display and audio settings, saved when changed.
+- APPLY updates display settings without restarting the game.
+- INTEGER and SCALE TO FIT scaling both preserve aspect ratio.
+  SCALE TO FIT allows fractional scaling to fill the available area;
+  the saved window multiplier applies only to INTEGER mode.
+- Audio levels apply immediately.
+
 Further gameplay and visual changes will follow in later imports.
-This is an early development snapshot, not a finished release.
 
 ## Original game data
 
