@@ -18,7 +18,7 @@
 # 
 
 set( CPACK_PACKAGE_NAME "OpenSynd" )
-set( CPACK_PACKAGE_VENDOR "hacra" )
+set( CPACK_PACKAGE_VENDOR "DrUiD / HaCra" )
 set( CPACK_PACKAGE_DESCRIPTION_SUMMARY "OpenSynd, based on FreeSynd 0.9" )
 set( CPACK_PACKAGE_DESCRIPTION "Requires your own original Syndicate game data." )
 set( CPACK_PACKAGE_CHECKSUM SHA256 )

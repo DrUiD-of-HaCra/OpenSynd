@@ -22,7 +22,7 @@ cmake_minimum_required (VERSION 3.28)
 project(
   OpenSynd
   VERSION 0.9.1
-  DESCRIPTION "OpenSynd by hacra, based on FreeSynd 0.9."
+  DESCRIPTION "OpenSynd developed by DrUiD / HaCra, based on FreeSynd 0.9."
   HOMEPAGE_URL "https://github.com/DrUiD-of-HaCra/OpenSynd"
   LANGUAGES CXX)
 
