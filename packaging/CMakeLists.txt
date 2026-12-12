@@ -18,7 +18,7 @@
 # 
 
 # Keep the public README and attribution with installed builds.
-install( FILES "${CMAKE_SOURCE_DIR}/README" "${CMAKE_SOURCE_DIR}/AUTHORS"
+install( FILES "${CMAKE_SOURCE_DIR}/game/readme.txt" "${CMAKE_SOURCE_DIR}/AUTHORS"
     "${CMAKE_SOURCE_DIR}/COPYING" DESTINATION . )
 
 if ( APPLE )
