@@ -24,6 +24,9 @@ install( FILES "${CMAKE_SOURCE_DIR}/AUTHORS"
 if ( APPLE )
     set( MACOS_ASSETS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon/sword.icns" PARENT_SCOPE )
 elseif ( WIN32 )
+    install( FILES windows/Start-OpenSynd.cmd DESTINATION . )
+    install( FILES windows/user.conf DESTINATION user )
+    install( DIRECTORY licenses/ DESTINATION licenses )
     foreach ( dependency sdl2 SDL2_image SDL2_mixer )
         install( DIRECTORY "${CMAKE_SOURCE_DIR}/extern/${dependency}/lib/${FREESYND_ARCH}/"
             DESTINATION . FILES_MATCHING PATTERN "*.dll" )

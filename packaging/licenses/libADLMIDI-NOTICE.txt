@@ -1,0 +1,7 @@
+libADLMIDI - Software MIDI synthesizer library with OPL3 emulation
+Original ADLMIDI code: Copyright (c) 2010-2014 Joel Yliluoma <bisqwit@iki.fi>
+ADLMIDI Library API: Copyright (c) 2015-2025 Vitaly Novichkov <admin@wohlnet.ru>
+https://github.com/Wohlstand/libADLMIDI
+The exact libADLMIDI source used for this release is supplied as a separate
+source asset on https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.1
+OpenSynd sources and build instructions are available at the same release.

@@ -30,8 +30,8 @@ greatest games of all time.
 CURRENT STAGE
 -------------
 
-Development is being published in stages. This is the local review
-candidate for stage 3, an early development snapshot rather than a finished release.
+Development is being published in stages. This is stage 3, released as
+OpenSynd 0.9.1: an early development release for testing.
 
 Ten main changes from stage 2:
 
@@ -84,6 +84,27 @@ published changes remains with me.
 OpenSynd builds on the work of the FreeSynd team and its contributors.
 Their authorship and copyright notices are preserved in AUTHORS (AUTHORS)
 and the source headers.
+
+DOWNLOAD AND RUN ON WINDOWS
+---------------------------
+
+- Download OpenSynd-0.9.1-Windows-x64.zip from the
+  0.9.1 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.1.
+- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.1.
+- Requires Windows 10/11 x64 and the latest
+  Microsoft Visual C++ x64 Redistributable: https://aka.ms/vc14/vc_redist.x64.exe.
+- Edit freesynd.ini in the extracted folder. Set data_dir to the full path of
+  your original game's SYNDICAT\DATA directory, without quotation marks.
+  For example: data_dir = C:\Games\Syndicate Plus\SYNDICAT\DATA.
+- Leave freesynd_data_dir empty, then run Start-OpenSynd.cmd.
+- Settings stay in user/user.conf; campaign checkpoints stay in user/save/.
+  Keep that folder when upgrading. Do not extract updates over your existing profile.
+- The supplied profile skips the inherited checksum check for compatibility with GOG
+  data. Original game files are still required and are not included.
+
+The ZIP contains the Release executable, runtime libraries, engine assets and
+licenses. No compiler is needed. This is an early development release for testing;
+Linux, macOS, the full campaign and American Revolt have not been fully verified.
 
 BUILD AND RUN ON WINDOWS
 ------------------------
