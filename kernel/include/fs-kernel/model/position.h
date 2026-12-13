@@ -101,6 +101,7 @@ public:
         return otherTp.tx == tx
                 && otherTp.ty == ty
                 && otherTp.tz == tz
+                && otherTp.ox == ox
                 && otherTp.oy == oy
                 && otherTp.oz == oz;
     }

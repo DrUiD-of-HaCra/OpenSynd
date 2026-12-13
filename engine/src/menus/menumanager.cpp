@@ -440,6 +440,12 @@ void MenuManager::handleEvent(const FS_Event& evt) {
         if (current_ && !drop_events_)
             current_->mouseMotionEvent({evt.motion.x, evt.motion.y}, evt.motion.state);
         break;
+    case EVT_MSE_WHEEL:
+        if ( current_ && !drop_events_ )
+        {
+            current_->mouseWheelEvent( {evt.wheel.x, evt.wheel.y}, evt.wheel.steps );
+        }
+        break;
     case EVT_MSE_DOWN:
         since_mouse_down_ = 0;
         mouseup_was_ = false;

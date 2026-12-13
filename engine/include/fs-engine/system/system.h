@@ -44,7 +44,8 @@ enum FS_EventType {
     EVT_MSE_MOTION = 2,    // Mouse motion
     EVT_MSE_UP = 3,
     EVT_MSE_DOWN = 4,
-    EVT_KEY_DOWN = 5
+    EVT_KEY_DOWN = 5,
+    EVT_MSE_WHEEL = 6
 };
 
 /** The "quit requested" event */
@@ -66,6 +67,11 @@ struct FS_MouseButtonEvent {
     int keyMods;
 };
 
+struct FS_MouseWheelEvent {
+    FS_EventType type;
+    int x, y, steps;
+};
+
 struct FS_KeyEvent {
     FS_EventType type;    /**< EVT_KEY_DOWN */
     FS_Key key;
@@ -80,6 +86,7 @@ union FS_Event {
     FS_MouseMotionEvent motion;
     FS_MouseButtonEvent button;
     FS_KeyEvent key;
+    FS_MouseWheelEvent wheel;
 };
 
 /*!
@@ -102,6 +109,12 @@ public:
 
     // Display an error message in a visible way for the user
     virtual void showError(const char *errorMsg) = 0;
+
+    // Begin rendering the mission map into a separate zoomable target.
+    virtual bool beginMapView( int, int ) { return false; }
+
+    // Composite the map while keeping the HUD at native resolution.
+    virtual void endMapView( double ) { }
 
     virtual bool clearScreen() = 0;
     virtual void updateScreen() = 0;

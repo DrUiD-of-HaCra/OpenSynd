@@ -281,7 +281,17 @@ void SquadSelection::enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addActi
  * \param addAction True to add the action at the end of the list of action,
  * false to set as the only action.
  */
-void SquadSelection::moveTo(fs_knl::TilePoint &mapPt, bool addAction) {
+void SquadSelection::moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission ) {
+    int centerX = 0;
+    int centerY = 0;
+    const int count = static_cast<int>( size( ) );
+    for ( int slot = 0; minimapMission && slot < count; ++slot )
+    {
+        auto compact = mapPt;
+        pSquad_->getPositionInSquadFormation( slot, &compact );
+        centerX += compact.ox;
+        centerY += compact.oy;
+    }
     size_t i=0;
     for (SquadSelection::Iterator it = begin(); it != end(); ++it, i++)
     {
@@ -312,9 +322,18 @@ void SquadSelection::moveTo(fs_knl::TilePoint &mapPt, bool addAction) {
 
             if (size() > 1) {
                 pSquad_->getPositionInSquadFormation(i, &tmpPosT);
+                if ( minimapMission )
+                {
+                    const int x = mapPt.tx * 256 + mapPt.ox + tmpPosT.ox - centerX / count;
+                    const int y = mapPt.ty * 256 + mapPt.oy + tmpPosT.oy - centerY / count;
+                    tmpPosT = fs_knl::TilePoint( x / 256, y / 256, mapPt.tz, x % 256, y % 256 );
+                    if ( x < 0 || y < 0 || tmpPosT.tx >= minimapMission->mmax_x_ ||
+                         tmpPosT.ty >= minimapMission->mmax_y_ || !minimapMission->getWalkableClosestByZ( tmpPosT ) )
+                        tmpPosT = mapPt;
+                }
             }
 
-            pAgent->addActionWalk(tmpPosT, addAction);
+            pAgent->addActionWalk( tmpPosT, addAction, count > 1 );
         }
     } // end of for
 }

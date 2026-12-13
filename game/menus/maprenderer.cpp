@@ -33,6 +33,7 @@
 #include "fs-kernel/mgr/agentmanager.h"
 
 #include "menus/squadselection.h"
+#include "menus/mapviewbounds.h"
 #include "fs-engine/config.h"
 
 const int MapRenderer::kGameplayPanelWidth = 129;
@@ -46,49 +47,28 @@ void MapRenderer::init(fs_knl::Mission *pMission, SquadSelection *pSelection) {
 /**
  * Draw tiles and map objects.
  */
-void MapRenderer::render(const Point2D &viewport) {
-    // TODO: list of bugs to fix in rendering
-    //  - Some advert panels lack a corner
-    fs_knl::TilePoint mtp = pMap_->screenToTilePoint(viewport.x, viewport.y);
-    int sw = mtp.tx;
-    int chk = fs_eng::kScreenWidth / (fs_eng::Tile::kTileWidth / 2) + 2
-        + fs_eng::kScreenHeight / (fs_eng::Tile::kTileHeight / 3) + pMap_->maxZ() * 2;
-    int sh = mtp.ty - 8;
-
-    int shm = sh + chk;
-
+void MapRenderer::render( const Point2D& viewport, int width, int height )
+{
+    viewWidth_ = width;
+    viewHeight_ = height;
+    const auto bounds = MapViewBounds::visible( viewport, width, height, pMap_->maxX( ), pMap_->maxY( ), pMap_->maxZ( ) );
     DEBUG_SPEED_INIT
-
-    listObjectsToDraw(viewport);
-
-    int cmw = viewport.x + fs_eng::kScreenWidth -
-                kGameplayPanelWidth + 128;
-    int cmh = viewport.y + fs_eng::kScreenHeight + 128;
-    int cmx = viewport.x - kGameplayPanelWidth;
-     //  z = 0 - is minimap data and mapdata
-    int chky = sh < 0 ? 0 : sh;
-    int zr = shm + pMap_->maxZ() + 1;
-    for (int inc = 0; inc < zr; ++inc) {
-        int ye = sh + inc;
-        int ys = ye - pMap_->maxZ() - 2;
-        int tile_z = pMap_->maxZ() + 1;  // the Z coord of the next tile to draw
-        for (int yb = ys; yb < ye; ++yb) {
-            if (yb < 0 || yb < sh || yb >= shm) {
-                --tile_z;
-                continue;
-            }
-            int tile_y = yb;  // The Y coord of the tile to draw
-            for (int tile_x = sw; tile_y >= chky && tile_x < pMap_->maxX(); ++tile_x) {
-                if (tile_x < 0 || tile_y >= pMap_->maxY()) {
-                    --tile_y;
-                    continue;
-                }
+    listObjectsToDraw( viewport );
+    const int cmx = viewport.x - kGameplayPanelWidth;
+    for ( int key = bounds.minX + bounds.minY; key <= bounds.maxX + bounds.maxY + pMap_->maxZ( ) + 1; ++key )
+    {
+        for ( int tile_z = pMap_->maxZ( ) + 1; tile_z >= 0; --tile_z )
+        {
+            const int sum = key - tile_z;
+            const int first = std::max( bounds.minX, sum - bounds.maxY );
+            const int last = std::min( bounds.maxX, sum - bounds.minY );
+            for ( int tile_x = first; tile_x <= last; ++tile_x )
+            {
+                const int tile_y = sum - tile_x;
                 int screen_w = (pMap_->maxX() + (tile_x - tile_y)) * (fs_eng::Tile::kTileWidth / 2);
                 int coord_h = ((pMap_->maxZ() + tile_x + tile_y) - (tile_z - 1)) * (fs_eng::Tile::kTileHeight / 3);
-                if (screen_w >= viewport.x - fs_eng::Tile::kTileWidth * 2
-                    && screen_w + fs_eng::Tile::kTileWidth * 2 < cmw
-                    && coord_h >= viewport.y - fs_eng::Tile::kTileHeight * 2
-                    && coord_h + fs_eng::Tile::kTileHeight * 2 < cmh) {
+                if ( screen_w + 128 >= viewport.x && screen_w - 128 < viewport.x + width &&
+                     coord_h + 128 >= viewport.y && coord_h - 128 < viewport.y + height ) {
 #if 0
                     if (z > 2)
                         continue;
@@ -117,9 +97,9 @@ void MapRenderer::render(const Point2D &viewport) {
                         drawObjectsOnTile(currentTile, screenPos);
                     }
                 }
-                --tile_y;
+
             }
-            --tile_z;
+
         }
     }
 
@@ -209,8 +189,8 @@ bool MapRenderer::isObjectInsideDrawingArea(fs_knl::MapObject *pObject, const Po
     // of appearance/disappearance of objects on screen. Otherwise they popup when
     // entering the display screen.
     return  objectViewport.x > (viewport.x - fs_eng::Tile::kTileWidth / 2) && objectViewport.y > viewport.y &&
-            objectViewport.x <= (viewport.x + fs_eng::kScreenWidth - kGameplayPanelWidth + 10) &&
-            objectViewport.y <= (viewport.y + fs_eng::kScreenHeight + pObject->position().tz * 48);
+            objectViewport.x <= (viewport.x + viewWidth_ + 64) &&
+            objectViewport.y <= (viewport.y + viewHeight_ + pObject->position().tz * 48);
 }
 
 /**

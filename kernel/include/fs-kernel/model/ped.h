@@ -259,7 +259,10 @@ public:
     void setCurrentActionWithSource(Action::ActionSource source);
 
     //! Adds action to walk to a given destination
-    void addActionWalk(const TilePoint &destPosT, bool appendAction);
+    void addActionWalk( const TilePoint &destPosT, bool appendAction, bool formation = false );
+
+    // Offset intermediate waypoints only on open, flat ground.
+    void applyFormationToPath( Mission* mission, const TilePoint& slot );
 
     //! Adds action to follow a ped
     void addActionFollowPed(PedInstance *pPed);

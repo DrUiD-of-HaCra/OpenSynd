@@ -174,7 +174,7 @@ class SquadSelection {
     //! Enter or leave the vehicle : do the same as leader
     void enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addAction);
     //! Move selected agents to the given point
-    void moveTo(fs_knl::TilePoint &mapPt, bool addAction);
+    void moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission = nullptr );
     //! Every selected armed agent shoot at location
     void shootAt(const fs_knl::WorldPoint &aimedLocW);
     //! Return true if target is in range of at least one agent

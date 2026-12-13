@@ -26,6 +26,7 @@
 #define GAMEPLAYMENU_H
 
 #include "fs-engine/menus/menumanager.h"
+#include "fs-engine/camera_zoom.h"
 #include "fs-engine/events/event.h"
 #include "agentselectorrenderer.h"
 #include "maprenderer.h"
@@ -107,6 +108,16 @@ protected:
     //! Scroll the map vertically.
     bool scrollOnY();
     //void improveScroll(int &newScrollX, int &newScrollY);
+    fs_eng::CameraZoom cameraZoom_;
+    bool quietPause_ = false;
+    bool selectionBoxPending_ = false;
+    bool selectionBoxActive_ = false;
+    bool selectionBoxAdd_ = false;
+    Point2D selectionBoxStart_{}, selectionBoxEnd_{};
+    void updateSelectionBox( Point2D point );
+    void selectAgentsInBox( );
+    void centerCameraOnSelection( );
+    void mouseWheelEvent( Point2D point, int steps ) override;
     void initWorldCoords();
     //! Selects/deselects an agent
     void selectAgent(size_t agentNo, bool addToGroup);

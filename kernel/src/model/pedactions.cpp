@@ -318,8 +318,8 @@ void PedInstance::setCurrentActionWithSource(Action::ActionSource source) {
  * \param origin Origin of action
  * \param appendAction If true action is append after all existing actions.
  */
-void PedInstance::addActionWalk(const TilePoint &destPosT, bool appendAction) {
-    WalkAction *action = new WalkAction(destPosT);
+void PedInstance::addActionWalk( const TilePoint &destPosT, bool appendAction, bool formation ) {
+    WalkAction *action = new WalkAction( destPosT, formation );
     addMovementAction(action, appendAction);
 }
 

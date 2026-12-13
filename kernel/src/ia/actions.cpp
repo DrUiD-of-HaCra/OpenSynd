@@ -204,8 +204,9 @@ void MovementAction::removeAndJoinChain() {
     pNext_ = NULL;
 }
 
-WalkAction::WalkAction(const TilePoint &locT) :
+WalkAction::WalkAction( const TilePoint &locT, bool formation ) :
     MovementAction(kActTypeWalk) {
+    formation_ = formation;
     destLocT_ = locT;
     targetState_ = PedInstance::pa_smWalking;
 }
@@ -246,6 +247,10 @@ void WalkAction::doStart(Mission *pMission, PedInstance *pPed) {
     if (!pPed->initMovementToDestination(pMission, destLocT_)) {
         setFailed();
         return;
+    }
+    if ( formation_ )
+    {
+        pPed->applyFormationToPath( pMission, destLocT_ );
     }
 }
 

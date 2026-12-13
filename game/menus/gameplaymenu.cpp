@@ -25,6 +25,7 @@
  */
 
 #include "gameplaymenu.h"
+#include "menus/mapviewbounds.h"
 
 #include <cassert>
 
@@ -75,85 +76,11 @@ mm_renderer_(kMiniMapScreenPos), warningTimer_(20000)
  * \return True is a scroll is made
  */
 bool GameplayMenu::scrollOnX() {
-    bool change = false;
-
-    int newOriginX = displayOriginPt_.x + scroll_x_;
-
-    fs_knl::TilePoint mpt = mission_->get_map()->screenToTilePoint(newOriginX, displayOriginPt_.y);
-
-    // Scroll to the right
-    if (scroll_x_ > 0) {
-        if (mpt.ty < mission_->minY()) {
-            // we hit the upper right border of the map
-            // so we scroll down until the far right corner
-            int newWorldY = displayOriginPt_.y + SCROLL_STEP;
-            newOriginX += SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.ty < mission_->minY() || mpt.tx > mission_->maxX()) {
-                // We hit the corner so don't scroll
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else if (mpt.tx > mission_->maxX()) {
-            // we hit the lower right border of the map
-            // so we scroll up until the far right corner
-            int newWorldY = displayOriginPt_.y - SCROLL_STEP;
-            newOriginX += SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.ty < mission_->minY() || mpt.tx > mission_->maxX()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else {
-            // This is a regular right scroll
-            displayOriginPt_.x = newOriginX;
-            change = true;
-        }
-
-    } else { // Scroll to the left
-        if (mpt.tx < mission_->minX()) {
-            // we hit the upper left border of the map
-            // so we scroll down until the far left corner
-            int newWorldY = displayOriginPt_.y + SCROLL_STEP;
-            newOriginX -= SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.tx < mission_->minX() || mpt.ty > mission_->maxY()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else if (mpt.ty > mission_->maxY()) {
-            // we hit the lower left border of the map
-            // so we scroll up until the far left corner
-            int newWorldY = displayOriginPt_.y - SCROLL_STEP;
-            newOriginX -= SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.tx < mission_->minX() || mpt.ty > mission_->maxY()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else {
-            displayOriginPt_.x = newOriginX;
-            change = true;
-        }
-    }
-
-    return change;
+    const auto previous = displayOriginPt_;
+    displayOriginPt_ =
+        clampMapCamera( displayOriginPt_.add( scroll_x_, 0 ), cameraZoom_.width( ), cameraZoom_.height( ),
+                        mission_->get_map( )->width( ), mission_->get_map( )->height( ) );
+    return previous.x != displayOriginPt_.x || previous.y != displayOriginPt_.y;
 }
 
 /*!
@@ -164,79 +91,11 @@ bool GameplayMenu::scrollOnX() {
  * \return True is a scroll is made
  */
 bool GameplayMenu::scrollOnY() {
-    bool change = false;
-
-    int newWorldY = displayOriginPt_.y + scroll_y_;
-
-    fs_knl::TilePoint mpt = mission_->get_map()->screenToTilePoint(displayOriginPt_.x, newWorldY);
-
-    // Scroll down
-    if (scroll_y_ > 0) {
-        if (mpt.tx > mission_->maxX()) {
-            // we hit the lower right border of the map
-            // so we scroll down until the lower corner
-            int newOriginX = displayOriginPt_.x - 2*SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.ty > mission_->maxY() || mpt.tx > mission_->maxX()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else if (mpt.ty > mission_->maxY()) {
-            // we hit the lower left border of the map
-            // so we scroll down until the lower corner
-            int newOriginX = displayOriginPt_.x + 2*SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.ty > mission_->maxY() || mpt.tx > mission_->maxX()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else {
-            displayOriginPt_.y = newWorldY;
-            change = true;
-        }
-
-    } else { // Scroll up
-        if (mpt.tx < mission_->minX()) {
-            // we hit the upper right border of the map
-            // so we scroll up until the upper corner
-            int newOriginX = displayOriginPt_.x + 2*SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.ty < mission_->minY() || mpt.tx < mission_->minX()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else if (mpt.ty < mission_->minY()) {
-            // we hit the upper left border of the map
-            // so we scroll up until the upper corner
-            int newOriginX = displayOriginPt_.x - 2*SCROLL_STEP;
-            mpt = mission_->get_map()->screenToTilePoint(newOriginX, newWorldY);
-
-            if (mpt.ty < mission_->minY() || mpt.tx < mission_->minX()) {
-                return false;
-            } else {
-                displayOriginPt_.x = newOriginX;
-                displayOriginPt_.y = newWorldY;
-                change = true;
-            }
-        } else {
-            displayOriginPt_.y = newWorldY;
-            change = true;
-        }
-    }
-
-    return change;
+    const auto previous = displayOriginPt_;
+    displayOriginPt_ =
+        clampMapCamera( displayOriginPt_.add( 0, scroll_y_ ), cameraZoom_.width( ), cameraZoom_.height( ),
+                        mission_->get_map( )->width( ), mission_->get_map( )->height( ) );
+    return previous.x != displayOriginPt_.x || previous.y != displayOriginPt_.y;
 }
 
 /*!
@@ -292,6 +151,8 @@ void GameplayMenu::initWorldCoords()
  * Place to do some initializing.
  */
 bool GameplayMenu::handleBeforeShow() {
+    cameraZoom_ = {};
+    selectionBoxActive_ = selectionBoxPending_ = quietPause_ = false;
     mission_ = g_missionCtrl.mission();
     mission_->start(g_gameCtrl.weaponManager());
     // init selection to the first selectable agent
@@ -334,9 +195,23 @@ int qanim = 1959, qframe = 0;
 
 bool GameplayMenu::handleTick(uint32_t elapsed)
 {
-    if (paused_)
-        return true;
     bool change = false;
+    // Scroll the map
+    if (scroll_x_ != 0) {
+        change = scrollOnX();
+        scroll_x_ = 0;
+    }
+
+    if (scroll_y_ != 0) {
+        change = scrollOnY();
+        scroll_y_ = 0;
+    }
+
+    if (paused_)
+    {
+        if (change) handleMouseMotion({last_motion_x_, last_motion_y_}, 0);
+        return true;
+    }
     tick_count_ += elapsed;
 
     if (mission_->isRunning()) {
@@ -348,17 +223,6 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
     if (!canPlayPoliceWarnSound_ && warningTimer_.update(elapsed)) {
         // wait an amount of time before allowing another warning
         canPlayPoliceWarnSound_ = true;
-    }
-
-    // Scroll the map
-    if (scroll_x_ != 0) {
-        change = scrollOnX();
-        scroll_x_ = 0;
-    }
-
-    if (scroll_y_ != 0) {
-        change = scrollOnY();
-        scroll_y_ = 0;
     }
 
     if (tick_count_ - last_animate_tick_ > 33) {
@@ -385,7 +249,29 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
 }
 
 void GameplayMenu::handleRender() {
-    map_renderer_.render(displayOriginPt_);
+    if ( cameraZoom_.scale( ) == 1.0 )
+    {
+        map_renderer_.render( displayOriginPt_, 511, 400 );
+    }
+    else if ( g_System.beginMapView( 129 + cameraZoom_.width( ), cameraZoom_.height( ) ) )
+    {
+        map_renderer_.render( cameraZoom_.renderOrigin( displayOriginPt_ ), cameraZoom_.width( ), cameraZoom_.height( ) );
+        g_System.endMapView( cameraZoom_.scale( ) );
+    }
+    else
+    {
+        cameraZoom_.change( 0, {384, 200}, displayOriginPt_, true );
+        map_renderer_.render( displayOriginPt_, 511, 400 );
+    }
+    if ( selectionBoxActive_ )
+    {
+        const int left = (std::min)( selectionBoxStart_.x, selectionBoxEnd_.x );
+        const int top = (std::min)( selectionBoxStart_.y, selectionBoxEnd_.y );
+        g_System.drawRect( { left, top }, std::abs( selectionBoxEnd_.x - selectionBoxStart_.x ) + 1,
+                           std::abs( selectionBoxEnd_.y - selectionBoxStart_.y ) + 1,
+                           menu_manager_->kMenuColorYellow );
+    }
+
     g_System.drawRect({0,0}, 129, fs_eng::kScreenHeight, menu_manager_->kMenuColorBlack);
     agt_sel_renderer_.render(selection_, mission_->getSquad(), missionPalette_);
     drawSelectAllButton();
@@ -393,7 +279,7 @@ void GameplayMenu::handleRender() {
     drawWeaponSelectors();
     mm_renderer_.render(missionPalette_);
 
-    if (paused_) {
+    if (paused_ && !quietPause_) {
         drawPausePanel();
     }
 
@@ -483,6 +369,7 @@ void GameplayMenu::handleLeave()
 }
 
 void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t state) {
+    updateSelectionBox( point );
     last_motion_x_ = point.x;
     last_motion_y_ = point.y;
     // locking mouse motion on ipa change until mouseup is recieved
@@ -525,6 +412,7 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
     target_ = NULL;
 
     if (point.x > 128) {
+        point = cameraZoom_.mapPoint( point, displayOriginPt_ );
         for (size_t i = mission_->getSquad()->size(); mission_ && i < mission_->numPeds(); ++i) {
             fs_knl::PedInstance *p = mission_->ped(i);
             if (p->isAlive() && p->isDrawable()) {
@@ -629,7 +517,7 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
     if (isPlayerShooting_) {
         // update direction for each shooting player
         fs_knl::WorldPoint aimedAtLocW;
-        if (getAimedAt(point.x, point.y, &aimedAtLocW)) {
+        if (getAimedAt(last_motion_x_, last_motion_y_, &aimedAtLocW)) {
             for (SquadSelection::Iterator it = selection_.begin(); it != selection_.end(); ++it) {
                 fs_knl::PedInstance *pAgent = *it;
                 if (pAgent->isUsingWeapon()) {
@@ -644,6 +532,14 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
 
 bool GameplayMenu::handleMouseDown(Point2D point, int button)
 {
+    if ( button == kMouseLeftButton && point.x >= 129 && point.x < 640 && point.y >= 0 && point.y < 400 && mission_->isRunning( ) )
+    {
+        selectionBoxPending_ = true;
+        selectionBoxActive_ = false;
+        selectionBoxAdd_ = g_System.isKeyModStatePressed( fs_eng::KMD_CTRL );
+        selectionBoxStart_ = selectionBoxEnd_ = point;
+        return true;
+    }
     if (paused_)
         return true;
 
@@ -732,8 +628,9 @@ void GameplayMenu::updateIPALevelMeters(uint32_t elapsed) {
  * @param button The mouse button he clicked
  */
 void GameplayMenu::handleClickOnMap(Point2D point, int button) {
-    fs_knl::TilePoint mapPt = mission_->get_map()->screenToTilePoint(displayOriginPt_.x + point.x - 129,
-                    displayOriginPt_.y + point.y);
+    const auto mapPoint = cameraZoom_.mapPoint( point, displayOriginPt_ );
+    fs_knl::TilePoint mapPt = mission_->get_map()->screenToTilePoint(displayOriginPt_.x + mapPoint.x - 129,
+                    displayOriginPt_.y + mapPoint.y);
 #ifdef _DEBUG
     if (g_System.isKeyModStatePressed(fs_eng::KMD_ALT)) {
         printf("Tile x:%d, y:%d, z:%d, ox:%d, oy:%d\n",
@@ -788,11 +685,13 @@ void GameplayMenu::handleClickOnMinimap(Point2D point) {
     fs_knl::TilePoint pt = mm_renderer_.minimapToMapPoint(point.add(-kMiniMapScreenPos.x, -kMiniMapScreenPos.y));
     // As minimap is flat, we can't see the height. So take the Z coordinate
     // of the leader as a reference
+    if ( !selection_.leader( ) || pt.tx < 0 || pt.ty < 0 || pt.tx >= mission_->mmax_x_ || pt.ty >= mission_->mmax_y_ )
+        return;
     pt.tz = selection_.leader()->tileZ();
     if (mission_->getWalkableClosestByZ(pt))
     {
         // Destination is walkable so go
-        selection_.moveTo(pt, false);
+        selection_.moveTo( pt, false, mission_ );
      }
 }
 
@@ -816,8 +715,9 @@ bool GameplayMenu::getAimedAt(int x, int y, fs_knl::WorldPoint *pLocWToSet) {
         locationSet = true;
     } else {
         // Player is shooting on the ground
-        fs_knl::TilePoint mapLocT = mission_->get_map()->screenToTilePoint(displayOriginPt_.x + x - 129,
-                    displayOriginPt_.y + y);
+        const auto mapPoint = cameraZoom_.mapPoint( {x,y}, displayOriginPt_ );
+        fs_knl::TilePoint mapLocT = mission_->get_map()->screenToTilePoint(displayOriginPt_.x + mapPoint.x - 129,
+                    displayOriginPt_.y + mapPoint.y);
         mapLocT.tz = 0;
         if (mission_->getShootableTile(&mapLocT)) {
             locationSet = true;
@@ -844,6 +744,18 @@ void GameplayMenu::stopShootingEvent()
 
 void GameplayMenu::handleMouseUp([[maybe_unused]] Point2D point, int button)
 {
+    if ( button == kMouseLeftButton && selectionBoxPending_ )
+    {
+        updateSelectionBox( point );
+        if ( selectionBoxActive_ )
+            selectAgentsInBox( );
+        else if ( !paused_ && point.x >= 129 && point.x < 640 && point.y >= 0 && point.y < 400 )
+        {
+            handleMouseMotion( point, 0 );
+            handleClickOnMap( point, button );
+        }
+        selectionBoxPending_ = selectionBoxActive_ = false;
+    }
     ipa_chng_.ipa_chng = -1;
 
     if (button == kMouseRightButton && isPlayerShooting_) {
@@ -856,7 +768,8 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
     bool consumed = true;
 
     // Pause/unpause game
-    if (key.keyCode == fs_eng::kKeyCode_P) {
+    if (key.keyCode == fs_eng::kKeyCode_P || (key.keyCode == fs_eng::kKeyCode_Space && mission_->isRunning())) {
+        quietPause_ = key.keyCode == fs_eng::kKeyCode_Space;
         paused_ = !paused_;
         if (paused_) {
             stopShootingEvent();
@@ -867,6 +780,22 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
         return true;
     }
 
+    if ( key.keyCode == fs_eng::kKeyCode_F )
+    {
+        centerCameraOnSelection( );
+        handleMouseMotion( {last_motion_x_, last_motion_y_}, 0 );
+        return true;
+    }
+    if ( key.keyCode == fs_eng::kKeyCode_Home )
+    {
+        Point2D anchor{last_motion_x_, last_motion_y_};
+        if ( anchor.x < 129 || anchor.x >= 640 || anchor.y < 0 || anchor.y >= 400 )
+            anchor = {384, 200};
+        cameraZoom_.change( 0, anchor, displayOriginPt_, true );
+        selectionBoxActive_ = selectionBoxPending_ = false;
+        handleMouseMotion( anchor, 0 );
+        return true;
+    }
     if (paused_)
         return true;
 
@@ -1445,4 +1374,126 @@ void GameplayMenu::onMissionEndedEvent(fs_knl::MissionEndedEvent *pEvt) {
         g_SoundMgr.play(fs_eng::SPEECH_MISSION_FAILED);
         g_MusicMgr.playSong(fs_eng::MusicManager::kMusicSongMissionFailed);
     }
+}
+
+// Update the drag rectangle.
+void GameplayMenu::updateSelectionBox( Point2D point )
+{
+    if ( !selectionBoxPending_ )
+    {
+        return;
+    }
+    selectionBoxEnd_ = { std::clamp( point.x, 129, 639 ), std::clamp( point.y, 0, 399 ) };
+    if ( std::abs( selectionBoxEnd_.x - selectionBoxStart_.x ) >= 5 ||
+         std::abs( selectionBoxEnd_.y - selectionBoxStart_.y ) >= 5 )
+    {
+        selectionBoxActive_ = true;
+    }
+}
+
+// Select squad members inside the drag rectangle.
+void GameplayMenu::selectAgentsInBox( )
+{
+    if ( !mission_->isRunning( ) )
+    {
+        return;
+    }
+    const auto shown = cameraZoom_.renderOrigin( displayOriginPt_ );
+    const int left = (std::min)( selectionBoxStart_.x, selectionBoxEnd_.x );
+    const int right = (std::max)( selectionBoxStart_.x, selectionBoxEnd_.x );
+    const int top = (std::min)( selectionBoxStart_.y, selectionBoxEnd_.y );
+    const int bottom = (std::max)( selectionBoxStart_.y, selectionBoxEnd_.y );
+    bool first = !selectionBoxAdd_;
+    bool changed = false;
+    for ( size_t i = 0; i < fs_knl::Squad::kMaxSlot; ++i )
+    {
+        auto* ped = mission_->getSquad( )->member( i );
+        if ( !ped || !ped->isAlive( ) || !ped->isDrawable( ) || ped->inVehicle( ) )
+        {
+            continue;
+        }
+        Point2D p;
+        mission_->get_map( )->tileToScreenPoint( ped->position( ), &p );
+        // Centre of the same 21x34 hit area used by map hover, with height/oz.
+        p.y -= (1 + ped->tileZ( )) * fs_eng::Tile::kTileHeight / 3 +
+               (ped->offZ( ) * fs_eng::Tile::kTileHeight / 3) / 128;
+        const double x = 129 + (p.x-shown.x) * cameraZoom_.scale( );
+        const double y = (p.y + 16 - shown.y) * cameraZoom_.scale( );
+        if ( x < left || x > right || y < top || y > bottom )
+        {
+            continue;
+        }
+        if ( first )
+        {
+            stopShootingEvent( );
+            changed |= selection_.selectAgent( i, false );
+            first = false;
+        }
+        else if ( !selection_.isAgentSelected( i ) )
+        {
+            changed |= selection_.selectAgent( i, true );
+        }
+    }
+    if ( changed )
+    {
+        updateSelectAll( );
+        centerMinimapOnLeader( );
+        if ( mission_->numSfxObjects( ) >= 8 )
+        {
+            highlightLeaderMarker( );
+        }
+        g_SoundMgr.play( fs_eng::SPEECH_SELECTED );
+    }
+}
+
+// Center the camera on the selected squad members.
+void GameplayMenu::centerCameraOnSelection( )
+{
+    bool found = false;
+    Point2D minimum{ };
+    Point2D maximum{ };
+    for ( auto it = selection_.begin( ); it != selection_.end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( !ped || !ped->isAlive( ) )
+        {
+            continue;
+        }
+        const auto& position = ped->inVehicle( ) ? ped->inVehicle( )->position( ) : ped->position( );
+        Point2D point;
+        mission_->get_map( )->tileToScreenPoint( position, &point );
+        point.y -= (position.tz * 128 + position.oz) * fs_eng::Tile::kTileHeight / (3*128);
+        point.y += fs_eng::Tile::kTileHeight / 3;
+        if ( !found )
+        {
+            minimum = maximum = point;
+            found = true;
+        }
+        else
+        {
+            minimum.x = (std::min)( minimum.x, point.x );
+            minimum.y = (std::min)( minimum.y, point.y );
+            maximum.x = (std::max)( maximum.x, point.x );
+            maximum.y = (std::max)( maximum.y, point.y );
+        }
+    }
+    if ( !found )
+    {
+        return;
+    }
+    displayOriginPt_.x = (std::max)( 0, (minimum.x+maximum.x) / 2 - cameraZoom_.width( ) / 2 );
+    displayOriginPt_.y = (std::max)( 0, (minimum.y+maximum.y) / 2 - cameraZoom_.height( ) / 2 );
+    scroll_x_ = scroll_y_ = 0;
+}
+
+// Change map zoom around the pointer while keeping the sidebar fixed.
+void GameplayMenu::mouseWheelEvent( Point2D point, int steps )
+{
+    if ( point.x < 129 || point.x >= 640 || point.y < 0 || point.y >= 400 || ipa_chng_.ipa_chng != -1 )
+        return;
+    selectionBoxActive_ = selectionBoxPending_ = false;
+    cameraZoom_.change( steps, point, displayOriginPt_ );
+    displayOriginPt_ = clampMapCamera( displayOriginPt_, cameraZoom_.width( ), cameraZoom_.height( ),
+                                      mission_->get_map( )->width( ), mission_->get_map( )->height( ) );
+    handleMouseMotion( point, 0 );
 }

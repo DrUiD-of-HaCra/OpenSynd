@@ -19,6 +19,7 @@
 
 add_executable(test-engine
     testcase.cpp
+    camerazoomtest.cpp
     animationplayertest.cpp)
 
 target_link_libraries(test-engine PRIVATE Catch2::Catch2WithMain Freesynd::Utils Freesynd::Engine)

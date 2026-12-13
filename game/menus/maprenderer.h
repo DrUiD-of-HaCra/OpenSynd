@@ -140,7 +140,7 @@ public:
 
     void init(fs_knl::Mission *pMission, SquadSelection *pSelection);
 
-    void render(const Point2D &worldPos);
+    void render( const Point2D& worldPos, int width, int height );
 
 private:
     //! The width of the left control panel in Gameplaymenu
@@ -159,6 +159,8 @@ private:
     //! Get the hashkey of the tile for the given object
     static int tileHashKey(fs_knl::MapObject * m);
 
+    int viewWidth_ = 640;
+    int viewHeight_ = 400;
     void listObjectsToDraw(const Point2D &viewport);
     bool isObjectInsideDrawingArea(fs_knl::MapObject *pObject, const Point2D &viewport);
     int drawObjectsOnTile(const fs_knl::TilePoint & tilePos, const Point2D &screenPos);

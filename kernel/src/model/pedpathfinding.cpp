@@ -113,9 +113,9 @@ bool PedInstance::initMovementToDestination(Mission *m, const TilePoint &destina
     }
 
     if (sameTile(clippedDestPt)) {
-        // TODO : check if this case can be removed to follow the regular
-        // path finding even if costly
-        return false;
+        dest_path_.push_back( clippedDestPt );
+        setSpeedToMax( );
+        return true;
     }
 #ifdef EXECUTION_SPEED_TIME
     printf("directions-map copy start %i.%i\n", SDL_GetTicks()/1000, SDL_GetTicks()%1000);
@@ -2321,6 +2321,24 @@ void PedInstance::buildFinalDestinationPath(Mission *m, std::vector<TilePoint> &
 #ifdef EXECUTION_SPEED_TIME
     printf("smoothing time %i.%i\n", SDL_GetTicks()/1000, SDL_GetTicks()%1000);
 #endif
+}
+
+// Carry the formation through open tiles and follow the original route through doors and stairs.
+void PedInstance::applyFormationToPath( Mission* mission, const TilePoint& slot )
+{
+    for ( auto it = dest_path_.begin( ); it != dest_path_.end( ); ++it )
+    {
+        if ( std::next( it ) == dest_path_.end( ) )
+            break;
+        const int index = it->tx + it->ty * mission->mmax_x_ + it->tz * mission->mmax_m_xy;
+        const auto& node = mission->mdpoints_[index];
+        const auto surface = mission->mtsurfaces_[index];
+        if ( node.dirm == 0xff && node.dirh == 0 && node.dirl == 0 && !(surface >= 1 && surface <= 4) )
+        {
+            it->ox = slot.ox;
+            it->oy = slot.oy;
+        }
+    }
 }
 
 bool PedInstance::doMove(uint32_t elapsed, Mission *pMission)

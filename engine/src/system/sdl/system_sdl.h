@@ -58,6 +58,8 @@ public:
     void initialize(bool fullscreen, int windowScale = 1, bool freeScaling = false,
                     int windowWidth = kScreenWidth, int windowHeight = kScreenHeight) override;
     // Apply display preferences to the existing SDL window.
+    bool beginMapView( int width, int height ) override;
+    void endMapView( double zoom ) override;
     bool applyDisplaySettings( bool fullscreen, int windowScale, bool freeScaling,
                                int windowWidth, int windowHeight ) override;
 
@@ -150,6 +152,9 @@ protected:
     SDL_Window *pWindow_;
     //! The renderer is necessary to manipulate SDL_Texture and use graphic acceleration
     SDL_Renderer *pRenderer_;
+    SDL_Texture* mapTarget_ = nullptr;
+    int mapWidth_ = 0;
+    int mapHeight_ = 0;
     SDL_Rect viewportBeforeClip_{};
     bool viewportActive_;
     int windowScale_ = 1;

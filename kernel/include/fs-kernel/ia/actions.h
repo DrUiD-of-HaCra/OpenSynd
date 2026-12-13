@@ -235,7 +235,7 @@ protected:
 class WalkAction : public MovementAction {
 public:
     //! Walt to given point
-    WalkAction(const TilePoint &locT);
+    WalkAction( const TilePoint &locT, bool formation = false );
     //! Walk to given object
     WalkAction(ShootableMapObject *smo);
 
@@ -251,6 +251,7 @@ protected:
 protected:
     /*! Where to walk to.*/
     TilePoint destLocT_;
+    bool formation_ = false;
 };
 
 /*!

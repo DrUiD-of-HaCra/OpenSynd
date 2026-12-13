@@ -1,6 +1,6 @@
 # OpenSynd
 
-**Version 0.9.1** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
+**Version 0.9.2** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
 
 [About](#about) · [Original game data](#original-game-data) · [Build and run](#build-and-run-on-windows) · [Credits](#license-and-credits)
 
@@ -42,10 +42,23 @@ greatest games of all time.
 
 ## Current stage
 
-Development is being published in stages. This is stage 3, released as
-OpenSynd 0.9.1: an early development release for testing.
+Stage 4 (0.9.2) is a local review build. Work on OpenSynd began in September.
+These stages reveal changes already developed for the project.
 
-Ten main changes from stage 2:
+- Use the mouse wheel over the map to zoom from 0.5x to 2x around the pointer.
+  Home returns to 1x. The squad panel and minimap keep their size.
+- Press F to center the view on the selected agents.
+- Space pauses without an overlay. P pauses with the pause panel. Camera zoom,
+  centering and drag selection work while paused. Resume to give movement orders.
+- Drag with the left mouse button to select agents. Ctrl-drag adds to the selection.
+- Minimap orders use the position within the clicked tile and center the squad's
+  formation around that point. On open ground each agent follows a separate offset
+  along the route. Narrow passages and stairs use the pathfinder's waypoints.
+
+The public Windows download below is stage 3 (0.9.1). Build the review branch
+from source to try stage 4.
+
+Stage 3 changes included in this build:
 
 1. **Main menu:** New Game and Continue Game provide direct campaign entry points.
 2. **Campaign checkpoints:** automatic saves before a mission and after its debriefing;

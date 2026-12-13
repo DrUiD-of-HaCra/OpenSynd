@@ -74,6 +74,7 @@ SystemSDL::~SystemSDL() {
     // Destroy SDL_Image Lib
     IMG_Quit();
 
+    SDL_DestroyTexture( mapTarget_ );
     if (pRenderer_) {
         SDL_DestroyRenderer(pRenderer_);
         pRenderer_ = nullptr;
@@ -344,6 +345,38 @@ void SystemSDL::updateScreen() {
     SDL_RenderPresent( pRenderer_ );
 }
 
+// Render the larger or smaller map area in its native pixel coordinates.
+bool SystemSDL::beginMapView( int width, int height )
+{
+    if ( !mapTarget_ || width != mapWidth_ || height != mapHeight_ )
+    {
+        SDL_DestroyTexture( mapTarget_ );
+        mapTarget_ = SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, width, height );
+        mapWidth_ = width;
+        mapHeight_ = height;
+    }
+    if ( !mapTarget_ || SDL_SetRenderTarget( pRenderer_, mapTarget_ ) != 0 )
+    {
+        return false;
+    }
+    SDL_SetTextureScaleMode( mapTarget_, SDL_ScaleModeNearest );
+    SDL_RenderSetScale( pRenderer_, 1, 1 );
+    SDL_RenderSetViewport( pRenderer_, nullptr );
+    SDL_RenderSetClipRect( pRenderer_, nullptr );
+    SDL_SetRenderDrawColor( pRenderer_, 0, 0, 0, 255 );
+    SDL_RenderClear( pRenderer_ );
+    return true;
+}
+
+// Restore the presentation transform and draw only the map next to the HUD.
+void SystemSDL::endMapView( double zoom )
+{
+    SDL_SetRenderTarget( pRenderer_, nullptr );
+    const SDL_Rect source{ 129, 0, mapWidth_ - 129, mapHeight_ };
+    const SDL_FRect destination{ 129, 0, float( source.w * zoom ), float( source.h * zoom ) };
+    SDL_RenderCopyF( pRenderer_, mapTarget_, &source, &destination );
+}
+
 bool SystemSDL::resetRenderTarget() {
     if (SDL_SetRenderTarget( pRenderer_, NULL )) {
         FSERR(Log::k_FLG_GFX, "SystemSDL", "resetRenderTarget", ("Critical error, Could not reset target texture! SDL Error : %s", SDL_GetError()))
@@ -520,7 +553,8 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
                     // We pass the event only if it's not a allowed modifier key
                     // Plus, the application receives event only when key is pressed
                     // not released.
-                    fillKeyEvent(evtIn.key.keysym, evtOut);
+                    if ( !evtIn.key.repeat || (evtIn.key.keysym.sym != SDLK_SPACE && evtIn.key.keysym.sym != SDLK_p) )
+                        fillKeyEvent( evtIn.key.keysym, evtOut );
                     break;
                 } // end switch
             } // end case SDL_KEYDOWN
@@ -551,6 +585,17 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
             }
             }
             break;
+            case SDL_MOUSEWHEEL:
+            {
+                Point2D mouse;
+                getMousePos( mouse );
+                evtOut.wheel.type = EVT_MSE_WHEEL;
+                evtOut.wheel.x = mouse.x;
+                evtOut.wheel.y = mouse.y;
+                evtOut.wheel.steps =
+                    evtIn.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -evtIn.wheel.y : evtIn.wheel.y;
+                break;
+            }
         case SDL_MOUSEBUTTONUP:
             evtOut.button.type = EVT_MSE_UP;
             evtOut.button.x = cursor_x_ = evtIn.button.x;

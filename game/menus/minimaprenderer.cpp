@@ -512,8 +512,8 @@ bool GamePlayMinimapRenderer::handleTick(uint32_t elapsed) {
 Point2D GamePlayMinimapRenderer::mapToScreenPosition(const fs_knl::TilePoint &mapPosition) {
     return 
         {
-             ((mapPosition.tx - world_.tx) * pixpertile_) + ((mapPosition.ox - world_.ox) / (256 / pixpertile_)),
-             ((mapPosition.ty - world_.ty) * pixpertile_) + ((mapPosition.oy - world_.oy) / (256 / pixpertile_))};
+             ((mapPosition.tx - world_.tx) * pixpertile_) + (mapPosition.ox * pixpertile_ / 256 - world_.ox * pixpertile_ / 256),
+             ((mapPosition.ty - world_.ty) * pixpertile_) + (mapPosition.oy * pixpertile_ / 256 - world_.oy * pixpertile_ / 256)};
 }
 
 /*!
@@ -522,17 +522,16 @@ Point2D GamePlayMinimapRenderer::mapToScreenPosition(const fs_knl::TilePoint &ma
  */
 fs_knl::TilePoint GamePlayMinimapRenderer::minimapToMapPoint(const Point2D & minimapPt) {
     fs_knl::TilePoint pt;
-    // I'm not sure this code is correct
-    int tx = (minimapPt.x) / pixpertile_;
-    int ty = (minimapPt.y) / pixpertile_;
-    int ox = (minimapPt.x) % pixpertile_;
-    int oy = (minimapPt.y) % pixpertile_;
-
-    pt.tx = tx + world_.tx;
-    pt.ty = ty + world_.ty;
-    pt.tz = 0;
-    pt.ox = ox * (256 / pixpertile_);
-    pt.oy = oy * (256 / pixpertile_);
+    // Invert the integer pixel origin used to render the terrain. Divide
+    // after multiplication to keep the forward/inverse transforms consistent.
+    const int px = minimapPt.x + world_.ox * pixpertile_ / 256;
+    const int py = minimapPt.y + world_.oy * pixpertile_ / 256;
+    const int x = world_.tx * 256 + (px * 256 + pixpertile_ - 1) / pixpertile_;
+    const int y = world_.ty * 256 + (py * 256 + pixpertile_ - 1) / pixpertile_;
+    pt.tx = x / 256;
+    pt.ty = y / 256;
+    pt.ox = x % 256;
+    pt.oy = y % 256;
 
     return pt;
 }
