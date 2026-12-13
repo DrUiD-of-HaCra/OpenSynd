@@ -30,7 +30,7 @@ greatest games of all time.
 CURRENT STAGE
 -------------
 
-Stage 4 (0.9.2) is a local review build. Work on OpenSynd began in September.
+OpenSynd 0.9.2 brings camera and squad controls to the Windows release. Work on OpenSynd began in September.
 These stages reveal changes already developed for the project.
 
 - Use the mouse wheel over the map to zoom from 0.5x to 2x around the pointer.
@@ -41,10 +41,9 @@ These stages reveal changes already developed for the project.
 - Drag with the left mouse button to select agents. Ctrl-drag adds to the selection.
 - Minimap orders use the position within the clicked tile and center the squad's
   formation around that point. On open ground each agent follows a separate offset
-  along the route. Narrow passages and stairs use the pathfinder's waypoints.
+  along the route. Agents can make short moves within their current tile. Narrow passages and stairs use the pathfinder's waypoints.
 
-The public Windows download below is stage 3 (0.9.1). Build the review branch
-from source to try stage 4.
+Watch the camera and squad demonstrations: https://druid-of-hacra.github.io/devlog/camera-and-squad-controls/
 
 Stage 3 changes included in this build:
 
@@ -70,6 +69,43 @@ These saves preserve campaign checkpoints, not the state of a running mission.
 Support for original Syndicate data from GOG Syndicate Plus was already
 established in stage 2 (startup and audio checked); it is not a new stage 3 feature.
 Further gameplay and visual changes will follow in later imports.
+
+CONTROLS
+--------
+
+Mission camera and time
+
+- Mouse wheel over the map: Zoom around the pointer in seven steps from 0.5× to 2×. The squad panel and minimap keep their size.
+- Home / F: Reset zoom to 1× / center the camera on the selected agents. Both work during a pause.
+- Arrow keys / pointer at the screen edge: Pan the map. Edge scrolling also works while paused.
+- Space / P: Pause or resume. Space keeps the street visible. P displays the pause panel. After mission success or failure, Space continues to the results.
+- Esc during a running, unpaused mission: Abort the mission and leave the map.
+
+Squad and orders
+
+- Left-drag / Ctrl + left-drag: Select agents on foot inside the box / add them to the selection. Works while paused. Resume play to issue orders.
+- 1–4 / Ctrl + 1–4: Select that agent / toggle their place in the selection. Clicking a portrait supports the same modifier.
+- 0 or the group button: Switch between all available agents and the leader alone.
+- Left-click on the map: Move to the point, follow a person, pick up a weapon or use a vehicle, depending on the target. Hold Ctrl to queue a move, pickup or vehicle order.
+- Left-click on the minimap: Move to the clicked position within a tile. The squad forms around the destination. Agents can also reposition within their current tile. On open ground they keep separate paths through a tile. At doors and stairs they follow the available route.
+- Hold / release the right mouse button on the map: Fire with the selected agents / cease fire.
+- Left-click an inventory slot or press F5–F8: Select or holster equipment. F5–F8 access slots 1–4. Click the icons for slots 5–8. Ctrl also applies a selected medikit or shield to equipped squadmates.
+- Right-click an inventory slot: Drop the leader’s item. Hold Ctrl to queue the action.
+- Click or drag an IPA bar: Adjust the agent’s stimulant level. Dragging a selected agent’s bar applies the level to the selection.
+- Ctrl + D: Order all selected agents to self-destruct.
+
+Menus and audio
+
+- F1 / F2 / F3 / F4 / F5 in the main menu: New Game / Continue Game / Load and Save / Settings / Quit. Continue requires a valid checkpoint.
+- Esc / highlighted menu letter: Return to the parent screen / activate the labelled option. Esc from squad preparation returns to the world map.
+- Left / Right in a briefing or on the world map: Read the previous or next briefing page / select the previous or next available region.
+- Up / Down on the world map: Raise or lower tax in a controlled region by one point. Ctrl + Up/Down or Page Up/Page Down changes it by ten points.
+- Up / Down in research: Increase or decrease funding when those controls are available.
+- Enter / Esc in the name and logo panels: Accept the edit / return without applying it. In text fields use Left, Right, Home, End, Backspace and Delete to edit.
+- Any key during a skippable sequence: Skip the current sequence or advance past a wait-for-key screen.
+- F9 / F10: Toggle music / sound effects when the screen accepts audio shortcuts.
+- Numeric keypad + / −: Raise or lower sound volume. Hold Shift to change music volume.
+
 
 ORIGINAL GAME DATA
 ------------------
@@ -101,9 +137,9 @@ and the source headers.
 DOWNLOAD AND RUN ON WINDOWS
 ---------------------------
 
-- Download OpenSynd-0.9.1-Windows-x64.zip from the
-  0.9.1 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.1.
-- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.1.
+- Download OpenSynd-0.9.2-Windows-x64.zip from the
+  0.9.2 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.2.
+- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.2.
 - Requires Windows 10/11 x64 and the latest
   Microsoft Visual C++ x64 Redistributable: https://aka.ms/vc14/vc_redist.x64.exe.
 - Edit freesynd.ini in the extracted folder. Set data_dir to the full path of
