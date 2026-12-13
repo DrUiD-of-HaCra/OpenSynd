@@ -44,21 +44,29 @@ greatest games of all time.
 Development is being published in stages. This is the local review
 candidate for stage 3, an early development snapshot rather than a finished release.
 
-- Support for original Syndicate data from the GOG edition of Syndicate Plus;
-  startup and audio support was established in stage 2.
-- New Game / Continue Game and campaign checkpoints.
-- Three autosave slots.
-- Continue opens squad preparation for pre-mission saves; Accept saves
-  the updated equipment before loading the mission.
-- Post-mission saves return to the world map. Saves preserve campaign
-  checkpoints, not the state of a running mission.
-- Basic display and audio settings, saved when changed.
-- APPLY updates display settings without restarting the game.
-- INTEGER and SCALE TO FIT scaling both preserve aspect ratio.
-  SCALE TO FIT allows fractional scaling to fill the available area;
-  the saved window multiplier applies only to INTEGER mode.
-- Audio levels apply immediately.
+Ten main changes from stage 2:
 
+1. **Main menu:** New Game and Continue Game provide direct campaign entry points.
+2. **Campaign checkpoints:** automatic saves before a mission and after its debriefing;
+   post-mission checkpoints return to the world map.
+3. **Three rotating autosave slots:** Continue selects the latest valid saved checkpoint.
+4. **Pre-mission preparation:** Continue opens squad preparation for pre-mission saves;
+   Accept saves the updated equipment before loading the mission.
+5. **Return to the world map:** WORLD MAP and Escape leave squad preparation
+   and return directly to the campaign map.
+6. **Save and mission-result fixes:** restore the campaign date and incomplete agent
+   rosters correctly, validate saves, and prevent duplicate mission debriefing.
+7. **Settings menu:** fullscreen, window scale 1–4×, music and sound volume.
+   Selections are saved when changed; audio levels apply immediately.
+8. **INTEGER / SCALE TO FIT:** whole-number or fractional scaling, both preserving
+   aspect ratio. The saved window multiplier applies only to INTEGER mode.
+9. **Live APPLY:** apply display settings without restarting the game.
+10. **OpenSynd V0.9.1:** a shared version number in the window title and startup banner,
+    continuing the FreeSynd 0.9 version line.
+
+These saves preserve campaign checkpoints, not the state of a running mission.
+Support for original Syndicate data from GOG Syndicate Plus was already
+established in stage 2 (startup and audio checked); it is not a new stage 3 feature.
 Further gameplay and visual changes will follow in later imports.
 
 ## Original game data
