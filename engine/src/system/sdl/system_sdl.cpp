@@ -359,6 +359,7 @@ bool SystemSDL::beginMapView( int width, int height )
     {
         return false;
     }
+    SDL_SetTextureBlendMode( mapTarget_, SDL_BLENDMODE_NONE );
     SDL_SetTextureScaleMode( mapTarget_, SDL_ScaleModeNearest );
     SDL_RenderSetScale( pRenderer_, 1, 1 );
     SDL_RenderSetViewport( pRenderer_, nullptr );
@@ -372,6 +373,7 @@ bool SystemSDL::beginMapView( int width, int height )
 void SystemSDL::endMapView( double zoom )
 {
     SDL_SetRenderTarget( pRenderer_, nullptr );
+    configureRenderer( );
     const SDL_Rect source{ 129, 0, mapWidth_ - 129, mapHeight_ };
     const SDL_FRect destination{ 129, 0, float( source.w * zoom ), float( source.h * zoom ) };
     SDL_RenderCopyF( pRenderer_, mapTarget_, &source, &destination );
