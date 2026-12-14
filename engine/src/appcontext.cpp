@@ -33,7 +33,60 @@
 
 namespace fs_eng {
 
+AppContext::BulletProfile AppContext::defaultBulletProfile( int weaponType )
+{
+    return weaponType == 6 ? BulletProfile{ 90, 200, 100 } : BulletProfile{ };
+}
+
+const AppContext::BulletProfile& AppContext::bulletProfile( int weaponType ) const
+{
+    const auto found = std::find( kBulletWeaponTypes.begin( ), kBulletWeaponTypes.end( ), weaponType );
+    if ( found == kBulletWeaponTypes.end( ) )
+    {
+        throw std::invalid_argument( "Weapon has no bullet profile" );
+    }
+    return bulletProfiles_[static_cast<size_t>( found - kBulletWeaponTypes.begin( ) )];
+}
+
+void AppContext::setBulletProfile( int weaponType, BulletProfile profile )
+{
+    const auto found = std::find( kBulletWeaponTypes.begin( ), kBulletWeaponTypes.end( ), weaponType );
+    if ( found == kBulletWeaponTypes.end( ) )
+    {
+        throw std::invalid_argument( "Weapon has no bullet profile" );
+    }
+    profile.speed = std::clamp( profile.speed, 1, 240 );
+    profile.length = std::clamp( profile.length, 0, 400 );
+    profile.intensity = std::clamp( profile.intensity, 0, 100 );
+    bulletProfiles_[static_cast<size_t>( found - kBulletWeaponTypes.begin( ) )] = profile;
+}
+
+// Persist one combat option after a successful profile write.
+void AppContext::updateCombatOption( CombatOption option, bool enabled )
+{
+    static constexpr const char* keys[]{ "experimental_ipa", "experimental_chest", "friendly_fire",
+                                        "flying_bullets", "aim_cursor", "cooldown_ring" };
+    const auto index = static_cast<size_t>( option );
+    if ( index >= combatOptions_.size( ) )
+    {
+        throw std::invalid_argument( "Unknown combat setting" );
+    }
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( keys[index], enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save combat setting" );
+    }
+    combatOptions_[index] = enabled;
+}
+
 AppContext::AppContext() {
+    for ( size_t i = 0; i < bulletProfiles_.size( ); ++i )
+    {
+        bulletProfiles_[i] = defaultBulletProfile( kBulletWeaponTypes[i] );
+    }
     time_for_click_ = 80;
     fullscreen_ = false;
     windowScale_ = 1;
@@ -129,6 +182,20 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
     test_files_ = userConf.read("test_data", true);
     soundVolume_ = std::clamp( userConf.read( "sound_volume", 100 ), 0, 128 );
     musicVolume_ = std::clamp( userConf.read( "music_volume", 100 ), 0, 128 );
+    setExperimentalIPA( userConf.read( "experimental_ipa", true ) );
+    setExperimentalChest( userConf.read( "experimental_chest", true ) );
+    setFriendlyFire( userConf.read( "friendly_fire", false ) );
+    setFlyingBullets( userConf.read( "flying_bullets", true ) );
+    setAimCursor( userConf.read( "aim_cursor", true ) );
+    setCooldownRing( userConf.read( "cooldown_ring", true ) );
+    for ( size_t i = 0; i < bulletProfiles_.size( ); ++i )
+    {
+        const auto defaults = defaultBulletProfile( kBulletWeaponTypes[i] );
+        const auto prefix = std::format( "bullet.{}.", kBulletWeaponNames[i] );
+        setBulletProfile( kBulletWeaponTypes[i], {userConf.read<int>( prefix + "speed", defaults.speed ),
+                          userConf.read<int>( prefix + "length", defaults.length ),
+                          userConf.read<int>( prefix + "intensity", defaults.intensity )} );
+    }
     const int languageID = userConf.read("language", 0);
     std::string defaultDir;
     fs_utl::File::getDefaultSaveFolder(defaultDir);

@@ -23,6 +23,7 @@
  * 
  */
 
+#include "fs-engine/appcontext.h"
 #include "fs-kernel/model/mission.h"
 
 #include <stdio.h>
@@ -287,6 +288,7 @@ void Mission::start(WeaponManager& weaponMgr) {
  * @param diff 
  */
 void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
+    const bool wasRunning = isRunning( );
     for (auto it = sfx_objects_.begin(); it != sfx_objects_.end(); ) {
         auto& sfx = *it;
 
@@ -301,6 +303,7 @@ void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
 
     for (fs_knl::PedInstance *pPed : peds_) {
         pPed->animate(diff);
+        if (wasRunning && !isRunning()) return;
     }
 
     for (fs_knl::Vehicle *pVehicle : vehicles_) {
@@ -334,6 +337,8 @@ void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
  * mission status.
  */
 void Mission::checkObjectives() {
+    // A scenario may already have ended the mission during actor updates.
+    if (!isRunning()) return;
     // We only check the current objective
     if (cur_objective_ < objectives_.size()) {
         ObjectiveDesc * pObj = objectives_[cur_objective_];
@@ -2550,7 +2555,9 @@ bool Mission::getWalkableClosestByZ(TilePoint &mtp) {
 * This function looks for blockers - statics, vehicles, peds, weapons
 */
 MapObject * Mission::checkBlockedByObject(WorldPoint * pStartPt, WorldPoint * pEndPt,
-        double *dist, const ShootableMapObject *pOrigin) {
+        double *dist, const ShootableMapObject *pOrigin, bool ignorePlayerTeam) {
+    // There is no flight segment to intersect when origin equals endpoint.
+    if (*dist <= 0) return nullptr;
     // TODO: calculating closest blocker first? (start point can be closer though)
     double inc_xyz[3];
     inc_xyz[0] = (pEndPt->x - pStartPt->x) / (*dist);
@@ -2609,6 +2616,7 @@ MapObject * Mission::checkBlockedByObject(WorldPoint * pStartPt, WorldPoint * pE
     }
 
     for (PedInstance *pPed : peds_) {
+        if (ignorePlayerTeam && pPed->isPlayerTeam()) continue;
         if (pPed->isAlive() && pPed != pOrigin && !pPed->isInVehicle()) {
             if (pPed->isBlocker(&copyStartPt, &copyEndPt, inc_xyz)) {
                 int cx = pStartPt->x - copyStartPt.x;
@@ -2825,7 +2833,7 @@ uint8_t Mission::checkBlockedByTile(const WorldPoint & originPosW, WorldPoint *p
 */
 uint8_t Mission::checkIfBlockersInShootingLine(const WorldPoint & originLoc, ShootableMapObject ** pTarget,
     WorldPoint *pTargetPosW, bool setBlocker, bool checkTileOnly, double maxr,
-    double * distTo, const ShootableMapObject *pOrigin)
+    double * distTo, const ShootableMapObject *pOrigin, std::optional<bool> playerShot)
 {
     // search for a tile blocking the path towards the target
     // tmpPosW will hold the updated position after that search
@@ -2858,7 +2866,10 @@ uint8_t Mission::checkIfBlockersInShootingLine(const WorldPoint & originLoc, Sho
     int dy = tmpPosW.y - originLoc.y;
     int dz = tmpPosW.z - originLoc.z;
     double distToBlocker = sqrt((double)(dx * dx + dy * dy + dz * dz));
-    MapObject *blockerObj = checkBlockedByObject(&tmpOrigin, &tmpEnd, &distToBlocker, pOrigin);
+    const bool fromPlayer = playerShot.value_or(pOrigin && pOrigin->is(MapObject::kNaturePed) &&
+        static_cast<const PedInstance*>(pOrigin)->isPlayerTeam());
+    const bool ignoreTeam = fromPlayer && !g_Ctx.friendlyFire();
+    MapObject *blockerObj = checkBlockedByObject(&tmpOrigin, &tmpEnd, &distToBlocker, pOrigin, ignoreTeam);
 
     if (blockerObj) {
         if (bfBlockerFound == 1)

@@ -92,6 +92,38 @@ TEST_CASE( "Map Object", "[kernel][mapobject]" ) {
     }
 }
 
+TEST_CASE("Shot intersection with axis aligned objects", "[kernel][combat]") {
+    MapObjectTest object(1, fs_knl::MapObject::kNaturePed);
+    object.setPosition(2, 2, 1, 128, 128, 0);
+    object.setSize(32, 32, 96);
+    fs_knl::WorldPoint start, end;
+    auto point = [](int x, int y, int z) {
+        fs_knl::WorldPoint p; p.x = x; p.y = y; p.z = z; return p;
+    };
+    double direction[3]{};
+    SECTION("horizontal X") {
+        start = point(256, 640, 160); end = point(1024, 640, 160); direction[0] = 1;
+        REQUIRE(object.isBlocker(&start, &end, direction));
+        REQUIRE(start.x == 608); REQUIRE(start.z == 160);
+        REQUIRE(end.x == 671);
+    }
+    SECTION("vertical Z") {
+        start = point(640, 640, 0); end = point(640, 640, 384); direction[2] = 1;
+        REQUIRE(object.isBlocker(&start, &end, direction));
+        REQUIRE(start.z == 128); REQUIRE(end.z == 223);
+    }
+    SECTION("horizontal Y reversed") {
+        start = point(640, 1024, 160); end = point(640, 256, 160); direction[1] = -1;
+        REQUIRE(object.isBlocker(&start, &end, direction));
+        REQUIRE(start.y == 671); REQUIRE(end.y == 608);
+    }
+    SECTION("beside the object") {
+        start = point(256, 700, 160); end = point(1024, 700, 160); direction[0] = 1;
+        REQUIRE_FALSE(object.isBlocker(&start, &end, direction));
+        REQUIRE(start.x == 256); REQUIRE(end.x == 1024);
+    }
+}
+
 TEST_CASE( "ShootableMapObject", "[kernel][mapobject]" ) {
     ShootableMapObjectTest cut(1);
     SECTION( "set health and start health") {

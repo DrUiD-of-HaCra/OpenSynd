@@ -18,14 +18,18 @@ public:
     {
         cursorOnShow_ = kMenuCursor;
         addStatic( 0, 40, 640, "SETTINGS", fs_eng::FontManager::SIZE_4, false );
-        fullscreenButton_ = addOption( 170, 110, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        scalingButton_ = addOption( 170, 145, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        scaleButton_ = addOption( 170, 180, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        soundButton_ = addOption( 170, 215, 340, 25, "", fs_eng::FontManager::SIZE_2 );
-        musicButton_ = addOption( 170, 250, 340, 25, "", fs_eng::FontManager::SIZE_2 );
+        fullscreenButton_ = addOption( 12, 110, 300, 25, "", fs_eng::FontManager::SIZE_2 );
+        scalingButton_ = addOption( 12, 145, 300, 25, "", fs_eng::FontManager::SIZE_2 );
+        scaleButton_ = addOption( 12, 180, 300, 25, "", fs_eng::FontManager::SIZE_2 );
+        soundButton_ = addOption( 12, 215, 300, 25, "", fs_eng::FontManager::SIZE_2 );
+        musicButton_ = addOption( 12, 250, 300, 25, "", fs_eng::FontManager::SIZE_2 );
         addStatic( 120, 290, 440, "DISPLAY: PRESS APPLY", fs_eng::FontManager::SIZE_1, false );
         applyButton_ = addOption( 170, 330, 160, 25, "APPLY", fs_eng::FontManager::SIZE_3 );
         addOption( 350, 330, 160, 25, "BACK", fs_eng::FontManager::SIZE_3, fs_game_menus::kMenuIdMain );
+        for ( size_t i = 0; i < combatButtons_.size( ); ++i )
+        {
+            combatButtons_[i] = addOption( 325, 85 + int( i ) * 35, 304, 25, "", fs_eng::FontManager::SIZE_2 );
+        }
         refreshLabels( );
     }
 
@@ -39,6 +43,23 @@ public:
     // Save first, then apply audio so a failed save leaves the previous setting intact.
     void handleAction( const ActionDesc& action ) override
     {
+        for ( size_t i = 0; i < combatButtons_.size( ); ++i )
+        {
+            if ( action.id == combatButtons_[i] )
+            {
+                try
+                {
+                    g_Ctx.updateCombatOption( static_cast<fs_eng::AppContext::CombatOption>( i ), !combatValues( )[i] );
+                    error_.clear( );
+                }
+                catch ( const std::exception& )
+                {
+                    error_ = "COULD NOT SAVE SETTING";
+                }
+                refreshLabels( );
+                return;
+            }
+        }
         if ( action.id == applyButton_ )
         {
             try
@@ -118,9 +139,25 @@ public:
 
 private:
 
+    std::array<int, 6> combatButtons_{};
+
+    // Read the settings in their display order.
+    std::array<bool, 6> combatValues( ) const
+    {
+        return {g_Ctx.experimentalIPA( ), g_Ctx.experimentalChest( ), g_Ctx.friendlyFire( ),
+                g_Ctx.flyingBullets( ), g_Ctx.aimCursor( ), g_Ctx.cooldownRing( )};
+    }
+
     // Show persisted values instead of uncommitted selections.
     void refreshLabels( )
     {
+        static constexpr const char* labels[]{"IPA MODEL","CHEST MODEL","FRIENDLY FIRE","FLYING BULLETS","AIM CURSOR","COOLDOWN RING"};
+        const auto values = combatValues( );
+        for ( size_t i = 0; i < values.size( ); ++i )
+        {
+            const auto text = std::string( labels[i] ) + (values[i] ? ": ON" : ": OFF");
+            getOption( combatButtons_[i] )->setText( text.c_str( ), false );
+        }
         getOption( fullscreenButton_ )->setText( g_Ctx.isFullScreen( ) ? "FULLSCREEN: ON" : "FULLSCREEN: OFF", false );
         getOption( scalingButton_ )->setText( g_Ctx.isFreeScaling( ) ? "SCALING: SCALE TO FIT" : "SCALING: INTEGER", false );
         getOption( scaleButton_ )->setWidgetEnabled( !g_Ctx.isFreeScaling( ) );

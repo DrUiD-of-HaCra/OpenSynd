@@ -280,14 +280,15 @@ namespace LevelData {
          * 0x00 - unset scenario type, is found at start of array and end;
          * 0x01 - walking/driving to pos, x,y defined, no object offset;
          * 0x02 - vehicle to use and goto
-         * 0x03 - ?(south africa)
-         * 0x05 - ?(kenya)
-         * 0x06 - (kenya) - ped offset when in vehicle, and? (TODO)
-         * 0x07 - assasinate target escaped, mission failed
-         * 0x08 - walking to pos, triggers on our agents in range, x,y defined
+         * 0x03 - leave vehicle
+         * 0x04 - wait for object's tile (runtime interpretation incomplete)
+         * 0x05 - wait; offset_object is a tick counter, NOT a pointer
+         * 0x06 - follow referenced entity (vehicle synchronization incomplete)
+         * 0x07 - global mission failure
+         * 0x08 - spatial grid trigger: 5 columns, 7 scanned rows, same height
          * 0x09 - repeat from start, actually this might be end of script
          * 0x0A - train stops and waits
-         * 0x0B - protected target reached destination(kenya) (TODO properly)
+         * 0x0B - global mission success
          */
         uint8 type;
     };
@@ -300,7 +301,7 @@ namespace LevelData {
     };
 
     /*!
-     * total: 14 bytes
+     * total: 10 bytes; the next four bytes belong to objective 0's state.
      */
     struct MapInfos {
         uint8 map[2];
@@ -308,16 +309,15 @@ namespace LevelData {
         uint8 min_y[2];
         uint8 max_x[2];
         uint8 max_y[2];
-        //status flag is set to 1 if the mission has been successfully completed
-        uint8 status;
-        uint8 unkn1[3];
     };
 
     /*!
      * total: 14 bytes
      */
     struct Objectives {
-        /* only max 5 objectives are non-zero, we will read 6
+        // DOS examines eight slots. State is a little-endian dword before type.
+        uint8 status[4];
+        /*
          * 0x00 action for non-agent(?) ;0x01 persuade; 0x02 assassinate;
          * 0x03 protect; 0x05 equipment aquisition; 0x0a combat sweep (police);
          * 0x0b combat sweep; 0x0e destroy vehicle; 0x0f use vehicle;
@@ -330,19 +330,13 @@ namespace LevelData {
         uint8 mapposx[2];
         uint8 mapposy[2];
         uint8 mapposz[2];
-        /* If "protect", the next objective are the goals and their type is zero.
-         * The list finish with zero and the offset of the protected item ?
-         * The status flag is set to 1 if the objective has to be completed
-        */
-        uint8 status;
-        uint8 unkn1[3];
     };
 
     /*!
-     * total: 1896 bytes
+     * total: 1928 bytes
      */
     struct Unkn11 {
-        uint8 unkn10[1952];
+        uint8 unkn10[1928];
     };
 
     /*!
@@ -360,8 +354,8 @@ namespace LevelData {
         /*  97128 0xFB62*/ LevelData::Scenarios scenarios[2048];
         /* 113512 */ Unkn09 u09;
         /* 113960 */ MapInfos mapinfos;
-        /* 113974 */ Objectives objectives[6];
-        /* 114058 */ Unkn11 u11;
+        /* 113970 */ Objectives objectives[8];
+        /* 114082 */ Unkn11 u11;
     };
 
     /*! Constant for field People::location : Ped is on the map.*/

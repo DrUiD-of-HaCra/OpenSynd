@@ -338,11 +338,55 @@ void SystemSDL::updateScreen() {
         dst.w = dst.h = kCursorWidth;
 
         SDL_RenderCopy( pRenderer_, pCursorTexture_, &cursor_rect_, &dst );
+        drawTargetReadiness( );
         update_cursor_ = false;
     }
 
     // Flip screen
     SDL_RenderPresent( pRenderer_ );
+}
+
+void SystemSDL::setTargetReadiness(double readiness) {
+    readiness=std::clamp(readiness,-1.0,1.0);
+    if (readiness<1) readinessFadeStart_=-1;
+    else if (targetReadiness_>=0 && targetReadiness_<1) readinessFadeStart_=presentationTime_;
+    targetReadiness_=readiness;
+}
+
+void SystemSDL::drawTargetReadiness() {
+    double opacity=1;
+    if (targetReadiness_==1) {
+        if (readinessFadeStart_<0) return; // Already ready when entering or enabling the HUD.
+        const double t=std::clamp((presentationTime_-readinessFadeStart_)/0.25,0.0,1.0);
+        opacity=1-t*t*(3-2*t);
+    }
+    if (targetReadiness_>=0 && opacity>0) {
+        SDL_BlendMode previousBlend;
+        SDL_GetRenderDrawBlendMode(pRenderer_, &previousBlend);
+        SDL_SetRenderDrawBlendMode(pRenderer_,SDL_BLENDMODE_BLEND);
+        // Clockwise ring from twelve o'clock. The dim remainder stays at 50% opacity.
+        const bool red=cursor_rect_.x==72;
+        struct RingPixel { int x,y;double angle; };
+        static const auto ring=[] {
+            std::vector<RingPixel> pixels;
+            for (int y=-5;y<=5;++y) for (int x=-5;x<=5;++x) {
+                const int r2=x*x+y*y;
+                if (r2<21 || r2>30) continue;
+                double angle=std::atan2(double(x),double(-y));
+                if (angle<0) angle+=6.283185307179586;
+                pixels.push_back({x,y,angle});
+            }
+            std::sort(pixels.begin(),pixels.end(),[](auto a,auto b) {return a.angle<b.angle;});
+            return pixels;
+        }();
+        const auto filled=static_cast<size_t>(targetReadiness_*ring.size());
+        for (size_t i=0;i<ring.size();++i) {
+            SDL_SetRenderDrawColor(pRenderer_,red ? 255 : 235,red ? 60 : 235,red ? 8 : 255,
+                static_cast<Uint8>(std::lround((i<filled ? 255 : 128)*opacity)));
+            SDL_RenderDrawPoint(pRenderer_,cursor_x_+ring[i].x,cursor_y_+ring[i].y);
+        }
+        SDL_SetRenderDrawBlendMode(pRenderer_,previousBlend);
+    }
 }
 
 // Render the larger or smaller map area in its native pixel coordinates.

@@ -104,7 +104,8 @@ void ObjAssassinate::doEvaluate([[maybe_unused]] Mission *pMission) {
     }
 }
 
-ObjProtect::ObjProtect(MapObject * pMapObject) : TargetObjective(pMapObject) {
+ObjProtect::ObjProtect(MapObject * pMapObject, bool scriptEndsMission) :
+    TargetObjective(pMapObject), scriptEndsMission_(scriptEndsMission) {
     msg = g_Ctx.getMessage("GOAL_PROTECT");
 }
 
@@ -118,7 +119,7 @@ void ObjProtect::doEvaluate([[maybe_unused]] Mission *pMission) {
     if (p->isDead()) {
         // Target is dead -> objective is failed
         endObjective(false);
-    } else if(p->currentAction() == NULL) {
+    } else if(!scriptEndsMission_ && p->currentAction() == NULL) {
         // Ped has finished all his actions
         endObjective(true);
     }
@@ -235,8 +236,9 @@ void ObjEliminate::doEvaluate(Mission *pMission) {
     status = kCompleted;
 }
 
-ObjEvacuate::ObjEvacuate(int x, int y, int z, std::vector <PedInstance *> &lstOfPeds) :
-        LocationObjective(x, y, z) {
+ObjEvacuate::ObjEvacuate(int x, int y, int z, std::vector <PedInstance *> &lstOfPeds,
+                        const std::vector<WeaponInstance *> &equipment) :
+        LocationObjective(x, y, z), equipmentToEvacuate_(equipment) {
     msg = g_Ctx.getMessage("GOAL_EVACUATE");
     // Copy all peds in the local list
     for (std::vector<PedInstance *>::iterator it_p = lstOfPeds.begin();
@@ -256,6 +258,13 @@ void ObjEvacuate::handleStart() {
  * \param pMission
  */
 void ObjEvacuate::doEvaluate(Mission *pMission) {
+    const auto inZone = [&](const MapObject *object) {
+        const WorldPoint point(object->position());
+        const int64_t dx = int64_t(point.x) - objectiveLocw_.x;
+        const int64_t dy = int64_t(point.y) - objectiveLocw_.y;
+        // DOS compares floor(sqrt(dx*dx + dy*dy)) <= 768, ignoring Z.
+        return dx*dx + dy*dy < 769LL*769;
+    };
     // evacuating people
     for (const auto &ped : pedsToEvacuate) {
         if (ped->isDead()) {
@@ -264,7 +273,7 @@ void ObjEvacuate::doEvaluate(Mission *pMission) {
             return;
         }
 
-        if (!ped->isCloseTo(objectiveLocw_, 512)) {
+        if (!inZone(ped)) {
             // one of the peds is not yet in the evacuation perimeter
             return;
         }
@@ -273,13 +282,20 @@ void ObjEvacuate::doEvaluate(Mission *pMission) {
     Squad *pSquad = pMission->getSquad();
     for (auto it = pSquad->alive_begin(); it != pSquad->alive_end(); ++it) {
         PedInstance *pAgent = *it;
-        if (!pAgent->isCloseTo(objectiveLocw_, 512)) {
+        if (!inZone(pAgent)) {
             // one of the peds is not yet in the evacuation perimeter
             return;
         }
     }
 
-    // If we're here, then all peds are in the circle -> objective is completed
+    for (auto* equipment : equipmentToEvacuate_) {
+        if (equipment->isDead()) { endObjective(false); return; }
+        // Carried items follow their owner; the ground position may be stale.
+        const MapObject* location = equipment->hasOwner() ?
+            static_cast<MapObject*>(equipment->owner()) : equipment;
+        if (!inZone(location)) return;
+    }
+    // All living agents, required people and acquired equipment are in range.
     endObjective(true);
 }
 

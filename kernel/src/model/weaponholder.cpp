@@ -104,7 +104,8 @@ bool WeaponHolder::hasWeapon(const Weapon::WeaponType &weaponType) {
 }
 
 void WeaponHolder::transferWeapons(WeaponHolder &anotherHolder) {
-    while (numWeapons()) {
+    if (this == &anotherHolder) return;
+    while (numWeapons() && anotherHolder.numWeapons() < kMaxHoldedWeapons) {
         WeaponInstance *wi = removeWeaponAtIndex(0);
         wi->deactivate();
         // auto-reload for pistol

@@ -97,7 +97,7 @@ public:
     /*!
      * Return true if this point matches the other
      */
-    bool equals(const TilePoint &otherTp) {
+    bool equals( const TilePoint& otherTp ) const {
         return otherTp.tx == tx
                 && otherTp.ty == ty
                 && otherTp.tz == tz

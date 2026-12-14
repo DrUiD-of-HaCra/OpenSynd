@@ -313,6 +313,37 @@ protected:
     bool doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
 };
 
+//! DOS scenario 8 scans one row of a 5 by 7 cell rectangle per update.
+class ScriptGridTriggerAction : public MovementAction {
+public:
+    ScriptGridTriggerAction(int x, int y, int z) :
+        MovementAction(kActTypeUndefined, false, true), x_(x), y_(y), z_(z) {}
+    void reset() override { MovementAction::reset(); row_ = 0; }
+protected:
+    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+private:
+    int x_, y_, z_;
+    int row_ = 0;
+};
+
+class ScriptLeaveVehicleAction : public MovementAction {
+public:
+    ScriptLeaveVehicleAction() : MovementAction(kActTypeUndefined, false, true) {}
+protected:
+    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+};
+
+//! Scenario 7/11 ends the mission rather than merely ending an actor's route.
+class ScriptMissionEndAction : public MovementAction {
+public:
+    explicit ScriptMissionEndAction(bool success) :
+        MovementAction(kActTypeUndefined, false, true), success_(success) {}
+protected:
+    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+private:
+    bool success_;
+};
+
 /*!
  * This action does nothing but its presence makes all scripted to start again
  * and potentially change source of actions.
@@ -701,6 +732,9 @@ public:
 public:
     ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon);
 
+    // Report the fraction of this firing cycle already completed.
+    double readiness( ) const;
+
     //! Entry point to execute the action
     bool execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
     //! Update target position
@@ -712,7 +746,8 @@ protected:
     //! Where the player aimed with the mouse
     WorldPoint aimedAt_;
     //! Time to wait between two shoot actions
-    int timeToWait_;
+    int timeToWait_ = 0;
+    uint32_t cooldownElapsed_ = 0, cooldownDuration_ = 0;
 };
 
 /*!

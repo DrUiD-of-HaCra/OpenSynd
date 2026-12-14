@@ -33,6 +33,12 @@ AnimationPlayer::AnimationPlayer() : spentTime_(0) {
 
 AnimationPlayer::~AnimationPlayer() {}
 
+uint32_t AnimationPlayer::duration(uint16_t animationId) const {
+    const auto& animation=animations_.at(animationId);
+    return animation.maxPlayTime ? animation.maxPlayTime :
+        (g_AnimMgr.lastFrame(animation.framesAnimation)+1)*(1000/animation.framePerSec);
+}
+
 /*!
  * Adds a new animation.
  * @param animation 

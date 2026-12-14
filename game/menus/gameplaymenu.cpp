@@ -25,6 +25,7 @@
  */
 
 #include "gameplaymenu.h"
+#include "fs-engine/appcontext.h"
 #include "menus/mapviewbounds.h"
 
 #include <cassert>
@@ -151,6 +152,7 @@ void GameplayMenu::initWorldCoords()
  * Place to do some initializing.
  */
 bool GameplayMenu::handleBeforeShow() {
+    aimCursorLatched_ = false;
     cameraZoom_ = {};
     selectionBoxActive_ = selectionBoxPending_ = quietPause_ = false;
     mission_ = g_missionCtrl.mission();
@@ -212,6 +214,7 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
         if (change) handleMouseMotion({last_motion_x_, last_motion_y_}, 0);
         return true;
     }
+    g_System.advanceCursorTime( elapsed );
     tick_count_ += elapsed;
 
     if (mission_->isRunning()) {
@@ -243,6 +246,7 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
         handleMouseMotion({last_motion_x_, last_motion_y_}, 0);
     }
 
+    g_System.setTargetReadiness( g_Ctx.cooldownRing( ) && selection_.leader( ) ? selection_.leader( )->shotReadiness( ) : -1.0 );
     updateMissionHint(elapsed);
 
     return true;
@@ -344,6 +348,7 @@ void GameplayMenu::handleRender() {
 
 void GameplayMenu::handleLeave()
 {
+    g_System.setTargetReadiness( -1 );
     g_MusicMgr.stopCurrentSong();
 
     // Remove handlers to prevent events coming after the end of mission
@@ -374,23 +379,13 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
     last_motion_y_ = point.y;
     // locking mouse motion on ipa change until mouseup is recieved
     if (ipa_chng_.ipa_chng != -1 && menu_manager_->isMouseDragged()) {
-        fs_knl::PedInstance *p = mission_->ped(ipa_chng_.agent_used);
-        if (p->isAlive()) {
+        fs_knl::PedInstance *p = mission_->getSquad()->member(ipa_chng_.agent_used);
+        if (p && p->isAlive()) {
             uint8_t percent = agt_sel_renderer_.getPercentageAnyX(
                 ipa_chng_.agent_used, point.x);
 
-            // if agent is in selected group we will update all groups IPA
-            if (selection_.isAgentSelected(ipa_chng_.agent_used)) {
-                for (uint8_t i = 0; i < fs_knl::Squad::kMaxSlot; ++i) {
-                    if (selection_.isAgentSelected(i)) {
-                        setIPAForAgent(i, (IPAStim::IPAType)ipa_chng_.ipa_chng,
-                            percent);
-                    }
-                }
-            } else {
-                setIPAForAgent(ipa_chng_.agent_used,
-                    (IPAStim::IPAType)ipa_chng_.ipa_chng, percent);
-            }
+            setIPAFromAgent(ipa_chng_.agent_used,
+                (IPAStim::IPAType)ipa_chng_.ipa_chng,percent);
             return;
         } else
             ipa_chng_.ipa_chng = -1;
@@ -494,7 +489,12 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
 #endif
     }
 
-    if (target_) {
+    if ( g_Ctx.aimCursor( ) && last_motion_x_ >= 129 && (aimCursorLatched_ || isPlayerShooting_) )
+    {
+        if ( inrange ) g_System.useTargetRedCursor( );
+        else g_System.useTargetCursor( );
+    }
+    else if (target_) {
         if (target_->is(fs_knl::MapObject::kNaturePed) ||
             target_->is(fs_knl::MapObject::kNatureVehicle)) {
             if (inrange)
@@ -560,7 +560,7 @@ bool GameplayMenu::handleMouseDown(Point2D point, int button)
             case SelectorEvent::kSelectIpa:
                 ipa_chng_.ipa_chng = selEvt.IpaType;
                 ipa_chng_.agent_used = selEvt.agentSlot;
-                setIPAForAgent(selEvt.agentSlot, selEvt.IpaType, selEvt.percentage);
+                setIPAFromAgent(selEvt.agentSlot, selEvt.IpaType, selEvt.percentage);
                 break;
             case SelectorEvent::kNone:
                 break;
@@ -608,12 +608,8 @@ void GameplayMenu::handleClickOnWeaponSelector(Point2D point, int button) {
     }
 }
 
-void GameplayMenu::setIPAForAgent(size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage) {
-    fs_knl::PedInstance *ped = mission_->ped(slot);
-    if (ped->isDead())
-        return;
-
-    ped->setIPAAmount(ipa_type, percentage);
+void GameplayMenu::setIPAFromAgent(size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage) {
+    selection_.setIPAFromAgent(slot,ipa_type,percentage);
 }
 
 void GameplayMenu::updateIPALevelMeters(uint32_t elapsed) {
@@ -650,6 +646,7 @@ void GameplayMenu::handleClickOnMap(Point2D point, int button) {
     bool ctrl = g_System.isKeyModStatePressed(fs_eng::KMD_CTRL);
     if (button == kMouseLeftButton) {
         if (target_) {
+            aimCursorLatched_ = false;
             switch (target_->nature()) {
             case fs_knl::MapObject::kNatureWeapon:
                 selection_.pickupWeapon(dynamic_cast<fs_knl::WeaponInstance *>(target_), ctrl);
@@ -664,13 +661,17 @@ void GameplayMenu::handleClickOnMap(Point2D point, int button) {
                 break;
             }
         } else if (mission_->getWalkable(mapPt)) {
+            aimCursorLatched_ = false;
             selection_.moveTo(mapPt, ctrl);
         }
+        handleMouseMotion( point, 0 );
     } else if (button == kMouseRightButton) {
         fs_knl::WorldPoint aimedAtLocW;
         if (getAimedAt(point.x, point.y, &aimedAtLocW)) {
+            aimCursorLatched_ = g_Ctx.aimCursor( );
             isPlayerShooting_ = true;
             selection_.shootAt(aimedAtLocW);
+            handleMouseMotion( point, 0 );
         }
     }
 }
@@ -691,6 +692,7 @@ void GameplayMenu::handleClickOnMinimap(Point2D point) {
     if (mission_->getWalkableClosestByZ(pt))
     {
         // Destination is walkable so go
+        aimCursorLatched_ = false;
         selection_.moveTo( pt, false, mission_ );
      }
 }
@@ -869,17 +871,8 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
         uint8_t weapon_idx = (uint8_t) key.keyCode - (uint8_t) fs_eng::kKeyCode_F5;
         handleWeaponSelection(weapon_idx, ctrl);
         return true;
-    } else if ((key.keyCode == fs_eng::kKeyCode_D) && ctrl && mission_->isRunning()) { // selected agents are killed with 'd'
-        // save current selection as it will be modified when agents die
-        std::vector<fs_knl::PedInstance *> agents_suicide;
-        for (SquadSelection::Iterator it = selection_.begin();
-                        it != selection_.end(); ++it) {
-                agents_suicide.push_back(*it);
-        }
-
-        for (size_t i=0; i < agents_suicide.size(); i++) {
-            agents_suicide[i]->commitSuicide();
-        }
+    } else if ((key.keyCode == fs_eng::kKeyCode_D) && ctrl && mission_->isRunning()) {
+        selection_.selfDestructActive(mission_);
     } else {
         consumed = false;
     }

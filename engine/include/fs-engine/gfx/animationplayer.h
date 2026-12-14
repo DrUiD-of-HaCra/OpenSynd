@@ -94,6 +94,7 @@ public:
     }
 
     uint16_t currentAnimationId() { return currentAnimationId_; }
+    uint32_t duration(uint16_t animationId) const;
 
     // Draw the current animation at given position
     void draw(const Point2D &screenPos, uint16_t animOffset);

@@ -101,6 +101,8 @@ public:
     void usePointerYellowCursor() override;
     void useTargetCursor() override;
     void useTargetRedCursor() override;
+    void advanceCursorTime( uint32_t elapsed ) override { presentationTime_ += elapsed / 1000.0; }
+    void setTargetReadiness(double readiness) override;
     void usePickupCursor() override;
     int getKeyModState() override {
         return keyModState_;
@@ -130,6 +132,7 @@ protected:
     void configureRenderer();
     //! Loads the graphic file that contains the cursor sprites.
     bool loadCursorSprites();
+    void drawTargetReadiness();
 
     //! Sets the key arguments with some key codes
     void fillKeyEvent(SDL_Keysym sym, FS_Event &evtOut);
@@ -139,6 +142,9 @@ protected:
     static const int kCursorWidth;
     /*! Cursor visibility.*/
     bool cursor_visible_;
+    double targetReadiness_ = -1.0; // Negative disables the gameplay-only ring.
+    double presentationTime_ = 0;
+    double readinessFadeStart_ = -1.0;
     /*! Cursor screen coordinates. */
     int32_t cursor_x_;
     /*! Cursor screen coordinates. */

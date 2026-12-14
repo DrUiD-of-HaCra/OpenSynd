@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 #include <set>
+#include <optional>
 
 #include "fs-utils/common.h"
 #include "fs-kernel/model/static.h"
@@ -211,6 +212,9 @@ public:
     //*************************************
     // Map objects
     //*************************************
+    // Return the number of projectiles still in flight.
+    size_t numProjectiles( ) const { return projectileShots_.size( ); }
+
     size_t numPeds() { return peds_.size(); }
     PedInstance *ped(size_t i) { return peds_[i]; }
     void addPed(PedInstance *p) { peds_.push_back(p); }
@@ -285,11 +289,12 @@ public:
     uint8_t checkBlockedByTile(const WorldPoint & originLoc, WorldPoint *pTargetPosW, bool updateLoc, double distanceMax, double *pFinalDest = NULL);
     //! Check if an object is blocking the line between originLoc and pTargetPosW
     MapObject * checkBlockedByObject(WorldPoint * originLoc, WorldPoint * pTargetPosW,
-        double *dist, const ShootableMapObject *pOrigin);
+        double *dist, const ShootableMapObject *pOrigin, bool ignorePlayerTeam = false);
     //! Check if tile or object blocks the line between originLoc and pTarget
     uint8_t checkIfBlockersInShootingLine(const WorldPoint & originLoc, ShootableMapObject **pTarget,
         WorldPoint *pTargetPosW = NULL, bool setBlocker = false,
-        bool checkTileOnly = false, double maxr = -1.0, double * distTo = NULL, const ShootableMapObject *pOrigin = NULL);
+        bool checkTileOnly = false, double maxr = -1.0, double * distTo = NULL, const ShootableMapObject *pOrigin = NULL,
+        std::optional<bool> playerShot = std::nullopt);
     //! Returns the distance between a ped and a object if a path exists between the two
     uint8_t getPathLengthBetween(PedInstance *pPed, ShootableMapObject* objectToReach, double distanceMax, double *length);
 

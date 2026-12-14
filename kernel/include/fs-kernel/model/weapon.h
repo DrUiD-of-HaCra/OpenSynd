@@ -106,6 +106,8 @@ public:
     int ammoCapacity() { return ammoCapacity_; }
     int ammoCost() { return ammo_cost_; }
     int range() { return range_; }
+    //! Equipment menu value; DOS may display a different range from simulation.
+    int displayRange() { return displayRange_; }
     int damagePerShot() { return dmg_per_shot_; }
     int ammoPerShot() { return ammo_per_shot_; }
     uint32_t timeForShot() { return time_for_shot_; }
@@ -240,6 +242,7 @@ protected:
      */
     int ammoCapacity_;
     int range_, dmg_per_shot_;
+    int displayRange_;
     /*!Rank is used to order shooting weapons by value.*/
     int rank_;
     WeaponType type_;
@@ -296,7 +299,8 @@ public:
     bool hasSameTypeAs(const WeaponInstance & otherWeapon) { return pWeaponClass_->getType() == otherWeapon.getClass()->getType();}
 
     /*! Sets the owner of the weapon. */
-    void setOwner(PedInstance *pOwner) { pOwner_ = pOwner; }
+    void setOwner(PedInstance *pOwner);
+    bool playerOrigin() const { return playerOrigin_; }
     /*! Return the owner of the weapon.*/
     PedInstance *owner() { return pOwner_; }
     /*! Return true if the weapon has an owner.*/
@@ -372,6 +376,7 @@ protected:
     Weapon *pWeaponClass_;
     /*! Owner of the weapon.*/
     PedInstance *pOwner_;
+    bool playerOrigin_ = false;
     int ammo_remaining_;
     /*! used for timebomb sound effect.*/
     fs_utl::Timer bombSoundTimer;

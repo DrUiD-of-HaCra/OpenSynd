@@ -801,7 +801,7 @@ void GenericCar::handleHit(DamageToInflict &d) {
             dropPassenger(p);
         }
 
-        Explosion::createExplosion(g_missionCtrl.mission(), this, 512.0);
+        Explosion::createExplosion(g_missionCtrl.mission(), this, 512.0, 16, d.isFromPlayerTeam());
     } else if (pDriver_ != NULL && !pDriver_->isOurAgent()) {
         // in case the car is drived by someone else than our agents
         // and one of our agent shot the car then

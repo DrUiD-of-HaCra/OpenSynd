@@ -77,7 +77,8 @@ weapon.4.ammopershot=1
 weapon.4.timeforshot=150
 weapon.4.timereload=100
 weapon.4.damagerange=0
-weapon.4.shotangle=20.0
+# P96: local dispersion tuning, not a measured DOS value.
+weapon.4.shotangle=26.0
 weapon.4.shotaccuracy=0.85
 weapon.4.shotspeed=0
 weapon.4.dmg_per_shot=2
@@ -92,14 +93,17 @@ weapon.5.icon.big=69
 weapon.5.cost=10000
 weapon.5.ammo.nb=500
 weapon.5.ammo.price=10
-weapon.5.range=2304
+# DOS: mission range table differs from the equipment menu record.
+weapon.5.range=2816
+weapon.5.range.display=2304
 weapon.5.rank=6
 weapon.5.anim=372
 weapon.5.ammopershot=5
 weapon.5.timeforshot=100
 weapon.5.timereload=75
 weapon.5.damagerange=0
-weapon.5.shotangle=30.0
+# P96: local dispersion tuning, not a measured DOS value.
+weapon.5.shotangle=40.0
 weapon.5.shotaccuracy=0.8
 weapon.5.shotspeed=0
 weapon.5.dmg_per_shot=2
@@ -132,11 +136,11 @@ weapon.6.weight=10
 weapon.7.name=WEAPON_FLAMER
 weapon.7.icon.small=21
 weapon.7.icon.big=71
-weapon.7.cost=1000
+weapon.7.cost=1500
 weapon.7.ammo.nb=1000
 weapon.7.ammo.price=1
-# NOTE: range changed from 512 to 1152
-weapon.7.range=1152
+# Base-game GOG DOS EXE: both the mission table and menu record contain 512.
+weapon.7.range=512
 weapon.7.rank=4
 weapon.7.anim=374
 weapon.7.ammopershot=10
@@ -244,8 +248,8 @@ weapon.14.name=WEAPON_PERSUADERTRON
 weapon.14.icon.small=14
 weapon.14.icon.big=64
 weapon.14.cost=5000
-# in real game it's 256
-weapon.14.range=100
+# Base-game GOG DOS EXE: mission table and menu record.
+weapon.14.range=256
 weapon.14.anim=367
 weapon.14.timeforshot=150
 weapon.14.timereload=25

@@ -193,6 +193,7 @@ void PedManager::initOurAgent(Agent *pAgent, unsigned int obj_group_id, PedInsta
     // Set components of behaviour for our agent
     pPed->behaviour().addComponent(new CommonAgentBehaviourComponent(pPed));
     pPed->behaviour().addComponent(new PersuaderBehaviourComponent());
+    pPed->behaviour().addComponent(new PlayerAgentDefenceComponent());
 }
 
 /*!

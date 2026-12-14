@@ -27,6 +27,7 @@
 
 #include "fs-utils/log/log.h"
 #include "fs-engine/gfx/animationmanager.h"
+#include "fs-engine/system/system.h"
 
 namespace fs_knl {
 uint16_t SFXObject::sfxIdCnt = 0;
@@ -43,6 +44,9 @@ SFXObject::SFXObject(Map *pMap, SfxType type, bool drawable, uint32_t addShow) :
     setDrawable(drawable);
     
     switch(type) {
+        case SFXObject::sfxt_BulletTrace:
+            animationId_ = 0;
+            break;
         case SFXObject::sfxt_Unknown:
             FSERR(Log::k_FLG_UI, "SFXObject", "SFXObject", ("Sfx object of type Unknown created"));
             sfx_life_over_ = true;
@@ -88,10 +92,27 @@ SFXObject::SFXObject(Map *pMap, SfxType type, bool drawable, uint32_t addShow) :
 }
 
 void SFXObject::draw(const Point2D &screenPos) {
+    if (type_ == sfxt_BulletTrace) {
+        if (bulletIntensity_ == 0 || sfx_life_over_) return;
+        const auto head = addOffs(screenPos);
+        const auto color = [this](int r, int g, int b) {
+            return fs_eng::FSColor{static_cast<uint8_t>(r * bulletIntensity_ / 100),
+                static_cast<uint8_t>(g * bulletIntensity_ / 100),
+                static_cast<uint8_t>(b * bulletIntensity_ / 100), 255};
+        };
+        g_System.drawLine(head.add(bulletTail_.x, bulletTail_.y), head,
+            laserTrace_ ? color(255,64,48) : color(255,209,96));
+        g_System.drawPoint(head, laserTrace_ ? color(255,220,200) : color(255,250,220));
+        return;
+    }
     animationPlayer_->draw(addOffs(screenPos), 0);
 }
 
 void SFXObject::doUpdateState(uint32_t elapsed) {
+    if (type_ == sfxt_BulletTrace && bulletFinished_) {
+        elapsed_left_ = elapsed>=elapsed_left_ ? 0 : elapsed_left_-elapsed;
+        sfx_life_over_ = elapsed_left_==0;
+    }
     if (type_ == SFXObject::sfxt_ExplosionBall) {
         int z = pos_.tz * 128 + pos_.oz;
         // 250 per sec

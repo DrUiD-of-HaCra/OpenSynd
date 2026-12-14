@@ -173,6 +173,10 @@ public:
     virtual void usePointerYellowCursor() = 0;
     virtual void useTargetCursor() = 0;
     virtual void useTargetRedCursor() = 0;
+    //! Gameplay cooldown ring: 0..1 progress, negative hides it outside gameplay.
+    // Advance the HUD fade by the elapsed mission time.
+    virtual void advanceCursorTime( uint32_t ) { }
+    virtual void setTargetReadiness(double) {}
     virtual void usePickupCursor() = 0;
 
     virtual int getKeyModState() = 0;

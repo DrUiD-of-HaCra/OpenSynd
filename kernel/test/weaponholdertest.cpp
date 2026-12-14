@@ -26,6 +26,22 @@
 
 
 
+TEST_CASE("Equipment display range is independent from simulation", "[kernel][P79]") {
+    fs_eng::AppContext appCtx;
+    ConfigFile config;
+    initWeaponConfigFile(config);
+    // Existing configurations need no extra key; an override must not change combat.
+    fs_knl::Weapon legacy(fs_knl::Weapon::Pistol, config);
+    REQUIRE(legacy.displayRange() == legacy.range());
+    const int combatRange = legacy.range();
+    config.add("weapon.1.range.display", combatRange / 2);
+    fs_knl::Weapon overridden(fs_knl::Weapon::Pistol, config);
+    REQUIRE(overridden.displayRange() == combatRange / 2);
+    REQUIRE(overridden.range() == combatRange);
+    fs_knl::WeaponInstance instance(&overridden, 0, nullptr);
+    REQUIRE(instance.range() == combatRange);
+}
+
 TEST_CASE( "Weapon holder", "[kernel][weaponholder]" ) {
     fs_eng::AppContext appCtx;
     fs_knl::WeaponHolder holder;
@@ -39,6 +55,26 @@ TEST_CASE( "Weapon holder", "[kernel][weaponholder]" ) {
     fs_knl::WeaponInstance pistol1(&pistolClass, 2, nullptr);
     fs_knl::WeaponInstance pistol2(&pistolClass, 3, nullptr, 0);
     fs_knl::WeaponInstance pistol3(&pistolClass, 4, nullptr);
+
+    SECTION("Transfer preserves equipment when destination is full") {
+        fs_knl::WeaponHolder destination;
+        std::vector<std::unique_ptr<fs_knl::WeaponInstance>> inventory;
+        for(uint16_t id=0;id<8;++id) {
+            inventory.push_back(std::make_unique<fs_knl::WeaponInstance>(&scannerClass,id,nullptr));
+            destination.addWeapon(inventory.back().get());
+        }
+        holder.addWeapon(&pistol1);
+        holder.transferWeapons(destination);
+        REQUIRE(holder.numWeapons()==1);
+        REQUIRE(holder.weapon(0)==&pistol1);
+        REQUIRE(destination.numWeapons()==8);
+        destination.removeWeaponAtIndex(0);
+        holder.transferWeapons(destination);
+        REQUIRE(holder.numWeapons()==0);
+        REQUIRE(destination.weapon(7)==&pistol1);
+        destination.transferWeapons(destination);
+        REQUIRE(destination.numWeapons()==8);
+    }
 
     SECTION( "Add and remove weapons") {
         REQUIRE( holder.numWeapons() == 0);

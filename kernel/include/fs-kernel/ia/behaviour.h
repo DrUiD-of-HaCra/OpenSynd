@@ -139,6 +139,8 @@ private:
     bool doRegenerates_;
     //! used for health regeneration
     fs_utl::Timer healthTimer_;
+    uint64_t regenerationElapsed_ = 0;
+    uint32_t regenerationPeriod_ = 0;
 };
 
 /*!
@@ -155,6 +157,17 @@ private:
     /*! Flag to indicate an agent can use his persuadotron.*/
     bool doUsePersuadotron_;
     int persuadotronRange_;
+};
+
+// Provisional FreeSynd model: defend idle player agents, never replace orders.
+class PlayerAgentDefenceComponent : public BehaviourComponent {
+public:
+    void execute(const Behaviour::BehaviourParam &param) override;
+private:
+    uint16_t targetId_ = 0;
+    bool hasTarget_ = false;
+    uint32_t observedTime_ = 0;
+    uint32_t retreatCooldown_ = 0;
 };
 
 /*!

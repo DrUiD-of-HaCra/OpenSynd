@@ -58,6 +58,21 @@ void SquadSelection::clear() {
     selected_agents_ = 0;
 }
 
+void SquadSelection::setIPAFromAgent(size_t slot,IPAStim::IPAType type,uint8_t percentage) {
+    if (!pSquad_ || slot>=fs_knl::Squad::kMaxSlot || !isAgentSelectable(slot)) return;
+    const bool group=isAgentSelected(slot);
+    for(size_t i=0;i<fs_knl::Squad::kMaxSlot;++i) {
+        if ((group ? isAgentSelected(i) : i==slot) && isAgentSelectable(i))
+            pSquad_->member(i)->setIPAAmount(type,percentage);
+    }
+}
+
+bool SquadSelection::selfDestructActive(fs_knl::Mission* mission) {
+    if (!pSquad_ || !selected_agents_ || leader_>=fs_knl::Squad::kMaxSlot || !isAgentSelected(leader_)) return false;
+    auto* agent=pSquad_->member(leader_);
+    return agent && agent->commitSuicide(mission);
+}
+
 /*!
  * Returns the number of selected agents
  * \return 0 if no agent is selected.
@@ -150,7 +165,7 @@ void SquadSelection::checkLeader(size_t agentNo) {
         // The leader has been deselected
         // find another leader among the remaining selection
         for (size_t i = fs_knl::Squad::kSlot1; i < fs_knl::Squad::kMaxSlot; i++) {
-            if (isAgentSelectable(i) && leader_ != i) {
+            if (isAgentSelected(i) && isAgentSelectable(i)) {
                 leader_ = i;
                 break;
             }

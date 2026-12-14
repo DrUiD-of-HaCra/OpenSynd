@@ -28,6 +28,8 @@
 
 #include <vector>
 #include <list>
+#include <set>
+#include <memory>
 
 #include "fs-kernel/model/sfxobject.h"
 
@@ -36,6 +38,7 @@ namespace fs_knl {
 class Mission;
 class WeaponInstance;
 class PedInstance;
+struct BulletContacts;
 
 /*!
  * A shot is the result of the action of a weapon.
@@ -67,10 +70,13 @@ class InstantImpactShot : public Shot {
         const DamageToInflict &dmg) : Shot(dmg) {}
 
     void inflictDamage(Mission *pMission) override;
+    //! Use the same spread, but resolve contacts during flight (local P61 mode).
+    void launchBullets(Mission *pMission);
  private:
+    void resolveImpacts(Mission *pMission, bool flying);
     //! Spread the impact on the ground
     void diffuseImpact(Mission *m, const WorldPoint &originLocW,
-                       WorldPoint *pImpactPosW);
+                       WorldPoint *pImpactPosW, double angle);
 
     //!
     void createImpactAnimation(Mission *pMission,
@@ -86,11 +92,11 @@ class Explosion : public Shot {
  public:
     //! Creates an explosion at the location of owner
     static void createExplosion(Mission *pMission, ShootableMapObject *pOwner,
-                                double range, int dmgValue = 16);
+                                double range, int dmgValue = 16, std::optional<bool> playerOrigin = std::nullopt);
     //! Creates an explosion at the given location
     static void createExplosion(Mission *pMission, ShootableMapObject *pOwner,
                                 const WorldPoint &location, double range,
-                                int dmgValue);
+                                int dmgValue, std::optional<bool> playerOrigin = std::nullopt);
 
     explicit Explosion(const DamageToInflict &dmg);
 
@@ -156,10 +162,27 @@ class ProjectileShot: public Shot {
 };
 
 /*!
- * Shot made by Gauss Gun.
- * The Gauss Gun shoots a projectile that flies until it hist its target
- * then it explodes burning everything around.
- * When flying, the projectile leaves a trace of smoke behind it.
+ * Local P61 bullet: fixed trajectory, swept contacts and a short moving trace.
+ */
+class BulletShot : public ProjectileShot {
+ public:
+    BulletShot(Mission *mission, const DamageToInflict &damage,
+        std::shared_ptr<BulletContacts> contacts = {});
+    bool animate(uint32_t elapsed, Mission *mission) override;
+    void inflictDamage(Mission *mission) override;
+ protected:
+    bool moveProjectile(uint32_t elapsed, Mission *mission) override;
+    void drawTrace(Mission *mission) override;
+ private:
+    SFXObject *trace_;
+    SFXObject::SfxType objectImpact_, groundImpact_;
+    bool countHit_;
+    double traceLength_;
+    std::shared_ptr<BulletContacts> contacts_;
+};
+
+/*!
+ * Gauss projectile: flies to contact and explodes, leaving smoke behind it.
  */
 class GaussGunShot: public ProjectileShot {
  public:

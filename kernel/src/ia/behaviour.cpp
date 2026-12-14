@@ -29,6 +29,8 @@
 #include "fs-kernel/model/squad.h"
 #include "fs-kernel/mgr/missionmanager.h"
 #include "fs-kernel/mgr/weaponmanager.h"
+#include <algorithm>
+#include <cmath>
 
 namespace fs_knl {
 //*************************************
@@ -107,6 +109,23 @@ CommonAgentBehaviourComponent::CommonAgentBehaviourComponent(PedInstance *pPed):
  * \param pPed The owner of the behaviour
  */
 void CommonAgentBehaviourComponent::execute(const Behaviour::BehaviourParam &param) {
+    if (param.pPed->isDead() || param.pPed->isSelfDestructing()) return;
+    if (PedInstance::experimentalChestEnabled()) {
+        const auto period=param.pPed->chestRegenerationPeriod();
+        if (period!=regenerationPeriod_ || !period || param.pPed->health()>=param.pPed->startHealth())
+            regenerationElapsed_=0;
+        regenerationPeriod_=period;
+        if (!period || param.pPed->health()>=param.pPed->startHealth()) return;
+        regenerationElapsed_+=param.elapsed;
+        const auto steps=std::min<uint64_t>(regenerationElapsed_/period,
+            static_cast<uint64_t>(param.pPed->startHealth()-param.pPed->health()));
+        if (steps) {
+            regenerationElapsed_-=steps*period;
+            if (param.pPed->increaseHealth(static_cast<int>(steps))) regenerationElapsed_=0;
+        }
+        return;
+    }
+    regenerationElapsed_=0; regenerationPeriod_=0;
     // If Agent is equiped with right chest, his health periodically updates
     if (doRegenerates_ && healthTimer_.update(param.elapsed)) {
         if (param.pPed->increaseHealth(kRegeratesHealthStep)) {
@@ -118,6 +137,7 @@ void CommonAgentBehaviourComponent::execute(const Behaviour::BehaviourParam &par
 void CommonAgentBehaviourComponent::handleBehaviourEvent(const Behaviour::BehaviourEvent &event) {
     switch(event.evtType) {
     case Behaviour::kBehvEvtHit:
+        regenerationElapsed_=0;
         if (event.pPed->hasMinimumVersionOfMod(Mod::MOD_CHEST, Mod::MOD_V2)) {
             doRegenerates_ = true;
         }
@@ -125,6 +145,76 @@ void CommonAgentBehaviourComponent::handleBehaviourEvent(const Behaviour::Behavi
     default:
         break;
     }
+}
+
+void PlayerAgentDefenceComponent::execute(const Behaviour::BehaviourParam &param) {
+    auto* ped = param.pPed;
+    retreatCooldown_ -= std::min(retreatCooldown_, param.elapsed);
+    if (!ped->autonomousDefenseEnabled() || !param.pMission || ped->isDead() || ped->inVehicle() || ped->currentAction()) {
+        ped->cancelAutonomousFire();
+        hasTarget_ = false; observedTime_ = 0;
+        return;
+    }
+    // Do not interfere with a manually selected device or manual fire.
+    if ((ped->selectedWeapon() && !ped->selectedWeapon()->canShoot()) ||
+        (ped->isUsingWeapon() && !ped->isAutonomousFiring())) {
+        hasTarget_ = false; observedTime_ = 0;
+        return;
+    }
+    if (!ped->selectedWeapon()) ped->selectShootingWeaponWithAmmo();
+    auto* weapon = ped->selectedWeapon();
+    if (!weapon || !weapon->canShoot() || weapon->ammoRemaining() <= 0) {
+        ped->cancelAutonomousFire(); hasTarget_ = false; observedTime_ = 0;
+        return;
+    }
+    const int range = std::min(ped->perceptionRange(), weapon->range());
+    PedInstance* target = nullptr;
+    double nearest = static_cast<double>(range);
+    for (size_t i=0; i<param.pMission->numPeds(); ++i) {
+        auto* candidate = param.pMission->ped(i);
+        if (candidate == ped || candidate->isDead() || candidate->isOurAgent() || candidate->isPersuaded() ||
+            candidate->inVehicle() || !ped->isHostileTo(candidate) || candidate->isEnergyShieldActivated()) continue;
+        auto* gun = candidate->selectedWeapon();
+        if (!gun || !gun->canShoot() || gun->ammoRemaining() <= 0) continue;
+        WorldPoint destination(candidate->position());
+        const double distance = ped->distanceToPosition(destination);
+        if (distance < nearest && param.pMission->checkBlockedByTile(WorldPoint(ped->position()), &destination, false, range) == 1) {
+            WorldPoint origin(ped->position());
+            auto endpoint = destination;
+            double blockerDistance = distance;
+            auto* blocker = param.pMission->checkBlockedByObject(&origin, &endpoint, &blockerDistance, ped);
+            if (!blocker || blocker == candidate) { nearest = distance; target = candidate; }
+        }
+    }
+    if (!target) {
+        ped->cancelAutonomousFire(); hasTarget_ = false; observedTime_ = 0;
+        return;
+    }
+    if (!hasTarget_ || target->id() != targetId_) {
+        ped->cancelAutonomousFire(); targetId_ = target->id(); hasTarget_ = true; observedTime_ = 0;
+    }
+    const auto reaction = static_cast<uint32_t>(ped->getShootReactionTime());
+    observedTime_ += std::min(param.elapsed, reaction - std::min(reaction, observedTime_));
+    if (observedTime_ < reaction) return;
+    // Only idle, badly wounded agents with boosted I and P may retreat.
+    if (!retreatCooldown_ && ped->health() * 3 <= ped->startHealth() && ped->perception().getMultiplier() > 1.0) {
+        TilePoint destination(ped->position());
+        const auto& threat = target->position();
+        const int dx = destination.tx - threat.tx, dy = destination.ty - threat.ty;
+        if (dx || dy) {
+            const double length = std::sqrt(static_cast<double>(dx*dx + dy*dy));
+            destination.tx += static_cast<int>(std::round(2.0*dx/length));
+            destination.ty += static_cast<int>(std::round(2.0*dy/length));
+            destination.tx = std::clamp(destination.tx, 0, param.pMission->mmax_x_-1);
+            destination.ty = std::clamp(destination.ty, 0, param.pMission->mmax_y_-1);
+            ped->cancelAutonomousFire();
+            ped->addActionWalk(destination, false);
+            retreatCooldown_ = 2000;
+            hasTarget_ = false; observedTime_ = 0;
+            return;
+        }
+    }
+    if (!ped->isUsingWeapon()) ped->addActionShootAt(WorldPoint(target->position()), true);
 }
 
 PersuaderBehaviourComponent::PersuaderBehaviourComponent():

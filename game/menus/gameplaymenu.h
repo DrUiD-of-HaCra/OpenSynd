@@ -59,7 +59,7 @@ protected:
     //! Handles the user's click on weapon selector
     void handleClickOnWeaponSelector(Point2D point, int button);
     //! sets IPA level for defined agent, selector
-    void setIPAForAgent(size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage);
+    void setIPAFromAgent(size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage);
     //! Handles the user's click on the map
     void handleClickOnMap(Point2D point, int button);
     //! Handles the user's click on the minimap
@@ -109,6 +109,7 @@ protected:
     bool scrollOnY();
     //void improveScroll(int &newScrollX, int &newScrollY);
     fs_eng::CameraZoom cameraZoom_;
+    bool aimCursorLatched_ = false;
     bool quietPause_ = false;
     bool selectionBoxPending_ = false;
     bool selectionBoxActive_ = false;

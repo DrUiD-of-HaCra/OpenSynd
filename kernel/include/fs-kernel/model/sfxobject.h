@@ -53,7 +53,8 @@ public:
         sfxt_AgentFirst = 9,
         sfxt_AgentSecond = 10,
         sfxt_AgentThird = 11,
-        sfxt_AgentFourth = 12
+        sfxt_AgentFourth = 12,
+        sfxt_BulletTrace = 13
     };
 
     SFXObject(Map *pMap, SfxType type, bool drawable = true, uint32_t addShow = 0);
@@ -67,7 +68,19 @@ public:
     void draw(const Point2D &screenPos) override;
 
     void playMainAnimation() {
-        animationPlayer_->play(animationId_);
+        if (type_ != sfxt_BulletTrace) animationPlayer_->play(animationId_);
+    }
+    void setBulletTail(Point2D offset) { bulletTail_ = offset; }
+    Point2D bulletTail() const { return bulletTail_; }
+    void setBulletIntensity(int percent) { bulletIntensity_ = percent; }
+    int bulletIntensity() const { return bulletIntensity_; }
+    void setLaserTrace(bool laser) { laserTrace_ = laser; }
+    bool isLaserTrace() const { return laserTrace_; }
+    bool bulletTraceVisible() const { return !sfx_life_over_ && bulletIntensity_>0 && (!bulletFinished_ || elapsed_left_!=0); }
+    void finishBulletTrace() {
+        if (bulletFinished_) return;
+        bulletFinished_ = true;
+        elapsed_left_ = 40;
     }
     //!
     void correctZ(int mapMaxZ);
@@ -88,6 +101,10 @@ protected:
     bool sfx_life_over_;
 
     uint32_t elapsed_left_;
+    Point2D bulletTail_{};
+    int bulletIntensity_ = 100;
+    bool bulletFinished_ = false;
+    bool laserTrace_ = false;
 };
 
 }

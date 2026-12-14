@@ -27,6 +27,8 @@
 #ifndef MODEL_DAMAGE_H_
 #define MODEL_DAMAGE_H_
 
+#include <optional>
+
 #include "fs-kernel/model/position.h"
 
 namespace fs_knl {
@@ -66,6 +68,9 @@ namespace fs_knl {
         ShootableMapObject * d_owner;
         //! The weapon that generated this damage
         WeaponInstance *pWeapon;
+        // Snapshot for secondary explosions; does not borrow the instigator's lifetime.
+        std::optional<bool> playerOrigin;
+        bool isFromPlayerTeam() const;
     };
 };
 #endif // MODEL_DAMAGE_H_

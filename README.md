@@ -1,6 +1,6 @@
 # OpenSynd
 
-**Version 0.9.2** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
+**Version 0.9.3** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
 
 [About](#about) · [Original game data](#original-game-data) · [Build and run](#build-and-run-on-windows) · [Credits](#license-and-credits)
 
@@ -43,8 +43,46 @@ greatest games of all time.
 
 ## Current stage
 
-OpenSynd 0.9.2 brings camera and squad controls to the Windows release. Work on OpenSynd began in September.
-These stages reveal changes already developed for the project.
+OpenSynd 0.9.3 is the stage 5 local review build. I started work on OpenSynd
+in September and am sharing that work in stages.
+
+### Mission and equipment changes
+
+- Read all eight objective records and check scenario links. Imported scripts
+  can order a passenger to leave a vehicle, test a rectangular trigger or end
+  a mission in success or failure. Protection goals wait for the mission
+  script. Evacuation checks the destination and who carries the required item.
+- The Mini-Gun uses range 2816 in a mission and 2304 in the equipment screen.
+  The Flamer costs 1500 and has range 512. The Persuadertron has range 256.
+- Full-inventory transfers
+  keep items with their current owner. Turning research funding off saves zero.
+- Firing and walking animations follow the agent's action through a shot,
+  interruption and recovery. Energy shield protection is checked on impact.
+
+### OpenSynd combat options
+
+- IPA MODEL (on) connects perception, aim and reaction time to stimulants and
+  implants. Higher intelligence can let idle agents defend themselves. Clicking
+  or dragging an IPA bar on a selected agent adjusts the entire selection.
+- CHEST MODEL (on) gives Chest V1/V2/V3 10/25/40 percent bullet protection.
+  V3 regenerates health. Ctrl+D orders the active leader to self-destruct
+  when equipped with Chest V2 or V3. Nearby agents can be caught in the blast.
+- FRIENDLY FIRE (off) lets team bullets and lasers pass through your agents
+  and persuaded allies. Enabling it allows friendly hits. Secondary blasts
+  retain their origin for the damage check.
+- FLYING BULLETS (on) makes bullets and red laser bolts travel before impact.
+  Walls and intervening targets can stop them. Disable it for instant hits.
+  Uzi and Mini-Gun shots have individual spread in either mode.
+- AIM CURSOR (on) keeps the crosshair after a fire order until a movement
+  or approach order. COOLDOWN RING (on) shows the leader's firing cycle and
+  fades when ready. Pausing freezes the flight, cooldown and fade.
+- These six switches are in Settings and are saved independently. The combat
+  models and tuning above are OpenSynd design choices. To tune individual
+  projectiles, edit bullet.<weapon>.speed (tiles/s, 1–240), .length (percent
+  of a tile, 0–400) or .intensity (percent, 0–100) in user/user.conf and
+  restart. Weapon names are pistol, shotgun, uzi, minigun, longrange and laser.
+
+### Stage 4 camera and squad controls
 
 - Use the mouse wheel over the map to zoom from 0.5x to 2x around the pointer.
   Home returns to 1x. The squad panel and minimap keep their size.
@@ -109,8 +147,8 @@ Further gameplay and visual changes will follow in later imports.
 | Hold / release the right mouse button on the map | Fire with the selected agents / cease fire. |
 | Left-click an inventory slot or press F5–F8 | Select or holster equipment. F5–F8 access slots 1–4. Click the icons for slots 5–8. Ctrl also applies a selected medikit or shield to equipped squadmates. |
 | Right-click an inventory slot | Drop the leader’s item. Hold Ctrl to queue the action. |
-| Click or drag an IPA bar | Adjust the agent’s stimulant level. Dragging a selected agent’s bar applies the level to the selection. |
-| Ctrl + D | Order all selected agents to self-destruct. |
+| Click or drag an IPA bar | Adjust the agent’s stimulant level. Clicking or dragging a selected agent’s bar applies the level to the selection. |
+| Ctrl + D | Self-destruct the active leader with Chest V2 or V3. |
 
 ### Menus and audio
 
@@ -152,6 +190,8 @@ Their authorship and copyright notices are preserved in [AUTHORS](AUTHORS)
 and the source headers.
 
 ## Download and run on Windows
+
+The public download is stage 4 (0.9.2). Use the local 0.9.3 review package or build this branch for stage 5.
 
 - Download **OpenSynd-0.9.2-Windows-x64.zip** from the
   [0.9.2 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.2).

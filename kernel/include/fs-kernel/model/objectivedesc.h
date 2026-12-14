@@ -209,10 +209,12 @@ protected:
  */
 class ObjProtect : public TargetObjective {
 public:
-    ObjProtect(MapObject * pMapObject);
+    ObjProtect(MapObject * pMapObject, bool scriptEndsMission = false);
 
 protected:
     void doEvaluate(Mission *pMission) override;
+private:
+    bool scriptEndsMission_;
 };
 
 /*!
@@ -269,7 +271,8 @@ protected:
  */
 class ObjEvacuate : public LocationObjective {
 public:
-    ObjEvacuate(int x, int y, int z, std::vector <PedInstance *> &lstOfPeds);
+    ObjEvacuate(int x, int y, int z, std::vector <PedInstance *> &lstOfPeds,
+                const std::vector<WeaponInstance *> &equipment = {});
 
 protected:
     void handleStart() override;
@@ -277,6 +280,7 @@ protected:
 
 private:
     std::vector <PedInstance *> pedsToEvacuate;
+    std::vector<WeaponInstance *> equipmentToEvacuate_;
 };
 
 }

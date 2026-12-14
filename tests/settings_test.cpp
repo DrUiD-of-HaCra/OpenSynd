@@ -47,6 +47,15 @@ int main( )
             require( context.isFreeScaling( ), "other preferences preserve scale to fit" );
             require( context.isFullScreen( ) && context.getWindowScale( ) == 3, "display preferences applied" );
             require( context.getSoundVolume( ) == 32 && context.getMusicVolume( ) == 128, "audio preferences applied" );
+            using Option = fs_eng::AppContext::CombatOption;
+            require( context.experimentalIPA( ) && context.experimentalChest( ) && !context.friendlyFire( ) &&
+                     context.flyingBullets( ) && context.aimCursor( ) && context.cooldownRing( ), "combat defaults" );
+            context.updateCombatOption( Option::ExperimentalIPA, false );
+            context.updateCombatOption( Option::ExperimentalChest, false );
+            context.updateCombatOption( Option::FriendlyFire, true );
+            context.updateCombatOption( Option::FlyingBullets, false );
+            context.updateCombatOption( Option::AimCursor, false );
+            context.updateCombatOption( Option::CooldownRing, false );
             const auto before = read( config );
             std::filesystem::create_directory( folder / "user.conf.tmp" );
             bool failed = false;
@@ -59,6 +68,16 @@ int main( )
                 failed = true;
             }
             require( failed, "blocked temporary write reported" );
+            failed = false;
+            try
+            {
+                context.updateCombatOption( Option::FriendlyFire, false );
+            }
+            catch ( const std::exception& )
+            {
+                failed = true;
+            }
+            require( failed && context.friendlyFire( ), "failed combat setting write preserves value" );
             require( context.isFreeScaling( ), "failed save preserves scaling mode" );
             failed = false;
             try
@@ -81,6 +100,8 @@ int main( )
             require( restored.isFullScreen( ) && restored.getWindowScale( ) == 3, "display restored after restart" );
             require( restored.getSoundVolume( ) == 32 && restored.getMusicVolume( ) == 128, "audio restored after restart" );
             require( restored.isFreeScaling( ), "scale to fit restored after restart" );
+            require( !restored.experimentalIPA( ) && !restored.experimentalChest( ) && restored.friendlyFire( ) &&
+                     !restored.flyingBullets( ) && !restored.aimCursor( ) && !restored.cooldownRing( ), "combat options survive restart" );
             restored.updateFreeScaling( false );
             restored.updatePreferences( false, 2, 64, 96 );
         }

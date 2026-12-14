@@ -27,6 +27,7 @@
 #define CORE_APPCONTEXT_H_
 
 #include <filesystem>
+#include <array>
 
 #include "fs-utils/common.h"
 #include "fs-utils/misc/singleton.h"
@@ -39,6 +40,63 @@ namespace fs_eng {
  */
 class AppContext : public Singleton < AppContext > {
 public:
+    struct BulletProfile
+    {
+        int speed = 60;      // tiles/s
+        int length = 25;     // percent of a tile
+        int intensity = 100; // percent RGB brightness, not damage
+    };
+    // Stable weapon IDs from weapons.dat; engine does not depend on kernel.
+    inline static constexpr std::array<int, 6> kBulletWeaponTypes{ 1, 3, 4, 5, 8, 6 };
+    inline static constexpr std::array<const char*, 6> kBulletWeaponNames{ "pistol",  "shotgun",   "uzi",
+                                                                           "minigun", "longrange", "laser" };
+
+    // Look up flight and trail settings for this weapon type.
+    const BulletProfile& bulletProfile( int weaponType ) const;
+
+    // Update the flight and trail settings for this weapon type.
+    void setBulletProfile( int weaponType, BulletProfile profile );
+
+    enum class CombatOption { ExperimentalIPA, ExperimentalChest, FriendlyFire, FlyingBullets, AimCursor, CooldownRing, Count };
+    // Save one combat preference while retaining the other profile settings.
+    void updateCombatOption( CombatOption option, bool enabled );
+
+    // Return the active ipa model preference.
+    bool experimentalIPA( ) const { return combatOptions_[0]; }
+
+    // Change the ipa model option for this session.
+    void setExperimentalIPA( bool enabled ) { combatOptions_[0] = enabled; }
+
+    // Return the active chest model preference.
+    bool experimentalChest( ) const { return combatOptions_[1]; }
+
+    // Change the chest model option for this session.
+    void setExperimentalChest( bool enabled ) { combatOptions_[1] = enabled; }
+
+    // Return the active friendly fire preference.
+    bool friendlyFire( ) const { return combatOptions_[2]; }
+
+    // Change the friendly fire option for this session.
+    void setFriendlyFire( bool enabled ) { combatOptions_[2] = enabled; }
+
+    // Return the active flying bullets preference.
+    bool flyingBullets( ) const { return combatOptions_[3]; }
+
+    // Change the flying bullets option for this session.
+    void setFlyingBullets( bool enabled ) { combatOptions_[3] = enabled; }
+
+    // Return the active aim cursor preference.
+    bool aimCursor( ) const { return combatOptions_[4]; }
+
+    // Change the aim cursor option for this session.
+    void setAimCursor( bool enabled ) { combatOptions_[4] = enabled; }
+
+    // Return the active cooldown ring preference.
+    bool cooldownRing( ) const { return combatOptions_[5]; }
+
+    // Change the cooldown ring option for this session.
+    void setCooldownRing( bool enabled ) { combatOptions_[5] = enabled; }
+
     AppContext();
     ~AppContext();
 
@@ -87,6 +145,9 @@ private:
 
 private:
     /*! True means the game will run in fullscreen. */
+    static BulletProfile defaultBulletProfile( int weaponType );
+    std::array<BulletProfile, 6> bulletProfiles_{};
+    std::array<bool, static_cast<size_t>( CombatOption::Count )> combatOptions_{true,true,false,true,true,true};
     bool fullscreen_;
     int windowScale_;
     bool freeScaling_ = false;

@@ -120,6 +120,7 @@ bool PedInstance::executeUseWeaponAction(uint32_t elapsed, Mission *pMission) {
             // erase action
             delete pUseWeaponAction_;
             pUseWeaponAction_ = NULL;
+            autonomousFire_ = false;
 
             // then select another weapon maybe
             if (selectedWeapon() && selectedWeapon()->ammoRemaining() == 0) {
@@ -143,6 +144,7 @@ void PedInstance::addMovementAction(MovementAction *pActionToAdd, bool appendAct
     if (pActionToAdd == NULL) {
         return;
     }
+    cancelAutonomousFire();
 
     if (currentAction_ == NULL) {
         currentAction_ = pActionToAdd;
@@ -265,6 +267,7 @@ void PedInstance::destroyAllActions(bool includeScripted) {
  * Removes the current use weapon action.
  */
 void PedInstance::destroyUseWeaponAction() {
+    autonomousFire_ = false;
     if (pUseWeaponAction_ != NULL) {
         delete pUseWeaponAction_;
         pUseWeaponAction_ = NULL;
@@ -440,7 +443,15 @@ void PedInstance::insertHitAction(DamageToInflict &d) {
  * \return kShootActionNotAdded if no action (see canAddUseWeaponAction()),
  *
  */
-uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW) {
+void PedInstance::cancelAutonomousFire() {
+    if (autonomousFire_) {
+        destroyUseWeaponAction();
+        leaveState(pa_smFiring);
+    }
+}
+
+uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW, bool autonomous) {
+    if (!autonomous) cancelAutonomousFire();
     if (canAddUseWeaponAction()) {
         uint8 res;
         // adds precision to the shoot
@@ -448,7 +459,8 @@ uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW) {
         WeaponInstance *pWeapon = selectedWeapon();
         adjustAimedPtWithRangeAndAccuracy(pWeapon->getClass(), &adjAimedLocW);
 
-        if (pWeapon->getClass()->isAutomatic()) {
+        autonomousFire_ = autonomous;
+        if (pWeapon->getClass()->isAutomatic() && !autonomous) {
             pUseWeaponAction_ = new AutomaticShootAction(adjAimedLocW, pWeapon);
             res = ShootAction::kShootActionAutomaticShoot;
         } else {
@@ -459,7 +471,7 @@ uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW) {
         // notify persuadeds to shoot
         for (std::set <PedInstance *>::iterator it =  persuadedSet_.begin();
                 it != persuadedSet_.end(); it++) {
-                    (*it)->addActionShootAt(aimedLocW);
+                    if (!autonomous) (*it)->addActionShootAt(aimedLocW);
         }
 
         return res;
@@ -480,6 +492,8 @@ void PedInstance::addActionUseMedikit(WeaponInstance *pMedikit) {
  */
 void PedInstance::addActionUseEnergyShield(WeaponInstance *pEnergyShield) {
     pUseWeaponAction_ = new UseEnergyShieldAction(pEnergyShield);
+    // Input selection can precede the attacker's update in the same tick.
+    setEnergyActivated(true);
 }
 
 }

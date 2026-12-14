@@ -19,6 +19,11 @@
 
 add_executable(test-kernel
     testcase.cpp
+    combattest.cpp
+    combatmodeltest.cpp
+    squadcontroltest.cpp
+    researchtest.cpp
+    "${PROJECT_SOURCE_DIR}/game/menus/squadselection.cpp"
     mapobjecttest.cpp
     weaponholdertest.cpp
     squadtest.cpp
@@ -28,6 +33,8 @@ add_executable(test-kernel
     pedactiontest.cpp
     missiontest.cpp
     timetest.cpp)
+
+target_include_directories( test-kernel PRIVATE "${PROJECT_SOURCE_DIR}/game" )
 
 target_link_libraries(test-kernel PRIVATE Catch2::Catch2WithMain Freesynd::Kernel Freesynd::Utils Freesynd::Engine)
 

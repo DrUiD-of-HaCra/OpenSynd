@@ -450,6 +450,9 @@ public:
         speed_ = applySpeedModifier(maxSpeed_);
     }
 
+    //! Effective movement limit without changing the current movement state.
+    int movementSpeedLimit() { return applySpeedModifier(maxSpeed_); }
+
     //! Set speed to zero
     void stop() { speed_ = 0; }
 

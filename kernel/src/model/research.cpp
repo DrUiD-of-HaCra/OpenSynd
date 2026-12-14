@@ -110,7 +110,7 @@ bool Research::decrFunding() {
     if (coeffInd_ >= 0) {
         coeffInd_--;
         updateProjection();
-        currFunding_ = minFunding_ * g_CoeffsFund[coeffInd_];
+        currFunding_ = getCurrFunding(); // -1 means disabled, not a table index
         return true;
     }
 

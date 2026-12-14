@@ -120,6 +120,7 @@ public:
 
     //! Returns true if the agent is one of us.
     bool isOurAgent() { return is_our_; }
+    bool isPlayerTeam() const { return is_our_ || (isPersuaded() && owner_ && owner_->isOurAgent()); }
     //! Return the type of Ped
     PedType type() { return type_; }
     //! Return the Adrenaline
@@ -278,7 +279,9 @@ public:
     //! Return true if ped can use a weapon
     bool canAddUseWeaponAction(WeaponInstance *pWeapon = NULL);
     //! Adds action to shoot somewhere
-    uint8_t addActionShootAt(const WorldPoint &aimedPt);
+    uint8_t addActionShootAt(const WorldPoint &aimedPt, bool autonomous = false);
+    bool isAutonomousFiring() const { return autonomousFire_; }
+    void cancelAutonomousFire();
     //! Adds action to use medikit
     void addActionUseMedikit(WeaponInstance *pMedikit);
     //! Adds action to use Energy Shield
@@ -326,6 +329,18 @@ public:
     void adjustAimedPtWithRangeAndAccuracy(Weapon *pWeaponClass, WorldPoint *pAimedLocW);
     //! Gets the time before a ped can shoot again
     int getTimeBetweenShoots(WeaponInstance *pWeapon);
+    double shotReadiness() const;
+    uint32_t shootAnimationDuration(WeaponInstance *weapon);
+    int getShootReactionTime() const;
+    double getShotSpreadMultiplier() const;
+    double shotSpreadAngle(Weapon* weapon) const;
+    int perceptionRange() const;
+    bool autonomousDefenseEnabled() const;
+    static bool experimentalIPAEnabled();
+    static bool experimentalChestEnabled();
+    int chestProtectionPercent() const;
+    uint32_t chestRegenerationPeriod() const;
+    bool isSelfDestructing() const { return selfDestructRequested_; }
 
     //! Return true if ped has activated his energy shield
     bool isEnergyShieldActivated() { return fs_utl::isBitsOnWithMask(desc_state_, pd_smShieldProtected); }
@@ -337,7 +352,7 @@ public:
      */
     ///@{
     //! Forces agent to kill himself
-    void commitSuicide();
+    bool commitSuicide(Mission* mission);
     //! Take the damage inflicted
     bool takeDamage(DamageToInflict &d);
     //! Method called when object is hit by a weapon shot.
@@ -351,7 +366,7 @@ public:
      */
     ///@{
     //! Return true if ped is persuaded
-    bool isPersuaded() { return fs_utl::isBitsOnWithMask(desc_state_, pd_smControlled); }
+    bool isPersuaded() const { return fs_utl::isBitsOnWithMask(desc_state_, pd_smControlled); }
     //! Returns true if this ped can persuade that ped
     bool canPersuade(PedInstance *pOtherPed, const int persuadotronRange);
     //! Return owner of persuaded
@@ -593,7 +608,6 @@ public:
 
     int getSpeedOwnerBoost();
 
-    void getAccuracy(double &base_acc);
     bool hasAccessCard();
 
     void cpyEnemyDefs(Mmuu32_t &eg_defs) { eg_defs = enemy_group_defs_; }
@@ -663,6 +677,10 @@ protected:
     MovementAction *altAction_;
     /*! Current action of using a weapon.*/
     UseWeaponAction *pUseWeaponAction_;
+    bool autonomousFire_ = false;
+    bool selfDestructRequested_ = false;
+    int chestProtectionLast_ = 0;
+    int chestProtectionRemainder_ = 0;
     //! The list of animations for the ped
     PedAnimations animations_;
     //! State of the ped

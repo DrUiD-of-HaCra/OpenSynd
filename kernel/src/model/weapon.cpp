@@ -218,6 +218,8 @@ void Weapon::initFromConfig(WeaponType w_type, ConfigFile &conf) {
         ammo_cost_ = conf.read<int>(propName, 0);
         propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "range");
         range_ = conf.read<int>(propName);
+        propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "range.display");
+        displayRange_ = conf.read<int>(propName, range_);
         propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "rank");
         rank_ = conf.read<int>(propName, -1);
         propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "anim");
@@ -352,6 +354,12 @@ void WeaponInstance::playSound() {
     g_SoundMgr.play(pWeaponClass_->getSound());
 }
 
+void WeaponInstance::setOwner(PedInstance *owner) {
+    pOwner_ = owner;
+    // Keep attribution when a time bomb is dropped; replace it on transfer.
+    if (owner) playerOrigin_ = owner->isPlayerTeam();
+}
+
 void WeaponInstance::activate() {
     activated_ = true;
 }
@@ -368,6 +376,14 @@ void WeaponInstance::deactivate() {
  * \param elapsed Time since last frame
  */
 void WeaponInstance::fire(Mission *pMission, DamageToInflict &dmg, uint32_t elapsed) {
+    if (pOwner_) playerOrigin_ = pOwner_->isPlayerTeam();
+    dmg.playerOrigin = playerOrigin_;
+    if (canShoot() && pOwner_) {
+        LOG(Log::k_FLG_GAME, "Combat", "fire",
+            ("source=%u ours=%d weapon=%d ammo=%d aim=(%d,%d,%d)\n",
+             pOwner_->id(), pOwner_->isOurAgent(), static_cast<int>(pWeaponClass_->getType()),
+             ammoRemaining(), dmg.aimedLocW.x, dmg.aimedLocW.y, dmg.aimedLocW.z))
+    }
     bool updateStats = true;
     if (isInstanceOf(Weapon::MediKit)) {
         dmg.d_owner->resetHealth();
@@ -429,10 +445,10 @@ void WeaponInstance::fire(Mission *pMission, DamageToInflict &dmg, uint32_t elap
         // return now because ammo is decreased in UseEnergyShieldAction
         return;
     } else {
-        // For other weapons, damage are done immediatly because projectile speed
-        // is too high to draw them
+        // Original instant path, with an optional local bullet-flight mode.
         InstantImpactShot shot(dmg);
-        shot.inflictDamage(pMission);
+        if ((dmg.dtype == kDmgTypeBullet || dmg.dtype == kDmgTypeLaser) && g_Ctx.flyingBullets()) shot.launchBullets(pMission);
+        else shot.inflictDamage(pMission);
     }
 
     int ammoUsed = pWeaponClass_->ammoPerShot();

@@ -24,6 +24,7 @@
 #include "fs-kernel/mgr/missionmanager.h"
 
 #include <format>
+#include <array>
 
 #include "fs-engine/appcontext.h"
 #include "fs-utils/io/file.h"
@@ -97,8 +98,8 @@ MissionBriefing *MissionManager::loadBriefing(int n) {
             break;
     }
     size_t size;
-    uint8_t *data = fs_utl::File::loadOriginalFile(filename, size);
-    if (data == NULL) {
+    uint8_t* data = fs_utl::File::loadOriginalFile( filename, size );
+    if ( !data ) {
         return NULL;
     }
 
@@ -175,8 +176,9 @@ bool MissionManager::load_level_data(int n, LevelData::LevelDataAll &level_data)
 
     std::string filename = std::format("game{:02}.dat", n);
     LOG(Log::k_FLG_IO, "MissionManager", "load_level_data()", ("Loading file %s", filename.c_str()));
-    uint8_t *data = fs_utl::File::loadOriginalFile(filename, size);
-    if (data == NULL) {
+    std::unique_ptr<uint8_t[]> ownedData( fs_utl::File::loadOriginalFile( filename, size ) );
+    uint8_t* data = ownedData.get( );
+    if ( !data || size < 114082 + sizeof( level_data.u11 ) ) {
         return false;
     }
 
@@ -197,8 +199,8 @@ bool MissionManager::load_level_data(int n, LevelData::LevelDataAll &level_data)
     copydata(scenarios, 97128);
     copydata(u09, 113512);
     copydata(mapinfos, 113960);
-    copydata(objectives, 113974);
-    copydata(u11, 114058);
+    copydata(objectives, 113970);
+    copydata(u11, 114082);
 
     return true;
 }
@@ -311,7 +313,7 @@ void MissionManager::exportMissionData(LevelData::LevelDataAll &level_data, Miss
     sprintf(nameSo, "obj%02X.hex", pMission->mapId());
     FILE *staticsFo = fopen(nameSo,"wb");
     if (staticsFo) {
-        fwrite(level_data.objectives, 1, 140, staticsFo);
+        fwrite(level_data.objectives, 1, sizeof(level_data.objectives), staticsFo);
         fclose(staticsFo);
     }
 #endif
@@ -695,6 +697,7 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
     uint16_t offset_nxt = offset_start;
     Vehicle *v = pPed->inVehicle();
     bool isInVehicle = v != NULL;
+    std::array<bool, 2048> visited{};
 
 #ifdef _DEBUG
     if (offset_nxt) {
@@ -703,17 +706,22 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
 #endif
 
     while (offset_nxt) {
+        if (offset_nxt % 8 || offset_nxt / 8 >= std::size(level_data.scenarios) ||
+            visited[offset_nxt / 8]) {
+            throw LoadMissionException("Invalid or cyclic scenario offset");
+        }
+        visited[offset_nxt / 8] = true;
         // sc.type
         // 1 - walking/driving to pos, x,y defined
         // 2 - vehicle to use and goto
-        // 3?(south africa)
-        // 5?(kenya)
-        // 6 (kenya) - ped offset when in vehicle, and? (TODO)
-        // 7 - assasinate target escaped, mission failed (TODO properly)
-        // 8 - walking to pos, triggers on our agents in range, x,y defined
+        // 3 - leave vehicle
+        // 5 - tick counter; timing not yet ported
+        // 6 - follow entity; vehicle synchronization not yet ported
+        // 7 - global mission failure
+        // 8 - spatial rectangle trigger; no implicit move
         // 9 - repeat from start, actually this might be end of script
         // 10 - train stops and waits
-        // 11 - protected target reached destination(kenya) (TODO properly)
+        // 11 - global mission success
         LevelData::Scenarios sc = level_data.scenarios[offset_nxt / 8];
         LOG(Log::k_FLG_GAME, "MissionManager","createScriptedActionsForPed", ("At offset %d, type : %d", offset_nxt, sc.type))
 
@@ -722,15 +730,20 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
             throw LoadMissionException("Bad scenario offset");
         }
 
-        if (sc.tilex != 0 && sc.tiley != 0) {
+        if (sc.type == 3) {
+            pPed->addToDefaultActions(new ScriptLeaveVehicleAction());
+            v = nullptr;
+            isInVehicle = false;
+        } else if (sc.type == 7 || sc.type == 11) {
+            pPed->addToDefaultActions(new ScriptMissionEndAction(sc.type == 11));
+        } else if (sc.type == LevelData::kScenarioTypeTrigger) {
+            // DOS stores the rectangle origin, not a destination to walk to.
+            pPed->addToDefaultActions(new ScriptGridTriggerAction(
+                sc.tilex >> 1, sc.tiley >> 1, sc.tilez * 128));
+        } else if (sc.type == 1) {
             // This scenario defines something that uses a location
             TilePoint locT(sc.tilex >> 1, sc.tiley >> 1, sc.tilez,
-                (sc.tilex & 0x01) << 7, (sc.tiley & 0x01) << 7);
-            WorldPoint locW(locT);
-            if (sc.type == LevelData::kScenarioTypeTrigger) {
-                LOG(Log::k_FLG_GAME, "MissionManager","createScriptedActionsForPed", (" - Trigger at (%d, %d, %d)", locT.tx, locT.ty, locT.tz))
-                pPed->addToDefaultActions(new TriggerAction(6 * 256, locW));
-            }
+                ((sc.tilex & 0x01) << 7) + 64, ((sc.tiley & 0x01) << 7) + 64);
             if (v) {
                 if (v->isCar()) {
                     LOG(Log::k_FLG_GAME, "MissionManager","createScriptedActionsForPed", (" - Drive car %d to (%d, %d, %d) (%d, %d)", v->id(), locT.tx, locT.ty, locT.tz, locT.ox, locT.oy))
@@ -763,6 +776,7 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
                     MovementAction *pAction =
                         pPed->createActionEnterVehicle(v);
                     pPed->addToDefaultActions(pAction);
+                    isInVehicle = true;
                 }
             } else {
                 if (v->isCar()) {
@@ -825,9 +839,10 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
     // has 0x0e objective + 0x01 but offsets are wrong as in original
     // gameplay only 1 persuade + evacuate present, in description
     // 0x0e + 2 x 0x01 + 0x0f, because of this careful loading required
-    // max 5(6 read) objectives
+    // DOS checks all eight slots; type 0 contributes no gameplay objective.
     std::vector <PedInstance *> peds_evacuate;
-    for (uint8_t i = 0; i < 6; i++) {
+    std::vector<WeaponInstance *> equipmentEvacuate;
+    for (uint8_t i = 0; i < std::size(level_data.objectives); i++) {
         ObjectiveDesc *objd = NULL;
 
         const LevelData::Objectives & obj = level_data.objectives[i];
@@ -897,7 +912,7 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
                     if ((cindx * 92 + 2) == bindx && di.pindx[cindx] != 0xFFFF) {
                         PedInstance *p = pMission->ped(di.pindx[cindx]);
                         p->setPanicImmuned();
-                        objd = new ObjProtect(p);
+                        objd = new ObjProtect(p, true);
                     } else
                         printf("0x03 incorrect offset");
                 } else
@@ -909,6 +924,7 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
                     cindx = bindx / 36;
                     if ((cindx * 36) == bindx && di.weapons[cindx] != NULL) {
                         objd = new ObjTakeWeapon(di.weapons[cindx]);
+                        equipmentEvacuate.push_back(di.weapons[cindx]);
                     } else {
                         FSERR(Log::k_FLG_GAME, "Mission", "createObjectives", ("Error creating Take Weapon objective(0x05) : incorrect offset %d", cindx));
                     }
@@ -952,7 +968,7 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
                 objd = new ObjEvacuate(fs_utl::READ_LE_INT16(obj.mapposx),
                     fs_utl::READ_LE_INT16(obj.mapposy),
                     fs_utl::READ_LE_INT16(obj.mapposz),
-                    peds_evacuate);
+                    peds_evacuate, equipmentEvacuate);
 
                 break;
 #ifdef _DEBUG

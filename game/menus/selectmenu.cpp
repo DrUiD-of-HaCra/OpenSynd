@@ -297,8 +297,8 @@ void SelectMenu::drawSelectedWeaponInfos(int x, int y) {
         y += 12;
     }
 
-    if (pSelectedWeap_->range() > 0) {
-        sprintf(tmp, ":%d", pSelectedWeap_->range());
+    if (pSelectedWeap_->displayRange() > 0) {
+        sprintf(tmp, ":%d", pSelectedWeap_->displayRange());
         getMenuFont(FontManager::SIZE_1)->drawText(x, y,
             getMessage("SELECT_WPN_RANGE").c_str(), true);
         getMenuFont(FontManager::SIZE_1)->drawText(shifted_x, y, tmp, true);

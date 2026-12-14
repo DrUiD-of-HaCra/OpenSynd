@@ -22,6 +22,7 @@
 #define MENUS_SQUADSELECTION_H_
 
 #include "fs-kernel/model/squad.h"
+#include "fs-kernel/model/ipastim.h"
 #include "fs-kernel/model/position.h"
 #include "fs-kernel/model/vehicle.h"
 #include "fs-kernel/model/mission.h"
@@ -177,6 +178,10 @@ class SquadSelection {
     void moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission = nullptr );
     //! Every selected armed agent shoot at location
     void shootAt(const fs_knl::WorldPoint &aimedLocW);
+    //! Apply click/drag IPA to the selected group, or to an unselected clicked slot.
+    void setIPAFromAgent(size_t slot,IPAStim::IPAType type,uint8_t percentage);
+    //! Ctrl+D targets the active leader only; explosion collateral is handled by combat.
+    bool selfDestructActive(fs_knl::Mission* mission);
     //! Return true if target is in range of at least one agent
     bool isTargetInRange(fs_knl::Mission *pMission, fs_knl::ShootableMapObject *pTarget);
  private:

@@ -305,7 +305,7 @@ bool MapObject::isBlocker(WorldPoint * pStartPt, WorldPoint * pEndPt,
         d_l[1] = 0.0;
         d_h[1] = 0.0;
     }
-    if (inc_xyz[0] != 0) {
+    if (inc_xyz[2] != 0) {
         d_l[2] = ((double)(range_z_l - pStartPt->z)) / inc_xyz[2];
         d_h[2] = ((double)(range_z_h - pStartPt->z)) / inc_xyz[2];
     } else {
