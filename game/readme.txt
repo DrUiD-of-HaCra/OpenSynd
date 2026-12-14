@@ -30,7 +30,7 @@ greatest games of all time.
 CURRENT STAGE
 -------------
 
-OpenSynd 0.9.3 is the stage 5 local review build. I started work on OpenSynd
+OpenSynd 0.9.3 is the Stage 5 Windows x64 pre-release. I started work on OpenSynd
 in September and am sharing that work in stages.
 
 Mission and equipment changes
@@ -41,8 +41,7 @@ Mission and equipment changes
   script. Evacuation checks the destination and who carries the required item.
 - The Mini-Gun uses range 2816 in a mission and 2304 in the equipment screen.
   The Flamer costs 1500 and has range 512. The Persuadertron has range 256.
-- Full-inventory transfers
-  keep items with their current owner. Turning research funding off saves zero.
+- Full-inventory transfers keep items with their current owner. Turning research funding off saves zero.
 - Firing and walking animations follow the agent's action through a shot,
   interruption and recovery. Energy shield protection is checked on impact.
 
@@ -68,6 +67,8 @@ OpenSynd combat options
   projectiles, edit bullet.<weapon>.speed (tiles/s, 1–240), .length (percent
   of a tile, 0–400) or .intensity (percent, 0–100) in user/user.conf and
   restart. Weapon names are pistol, shotgun, uzi, minigun, longrange and laser.
+
+Stage 5 combat recordings: https://druid-of-hacra.github.io/devlog/when-a-shot-lands/
 
 Stage 4 camera and squad controls
 
@@ -175,11 +176,9 @@ and the source headers.
 DOWNLOAD AND RUN ON WINDOWS
 ---------------------------
 
-The public download is stage 4 (0.9.2). Use the local 0.9.3 review package or build this branch for stage 5.
-
-- Download OpenSynd-0.9.2-Windows-x64.zip from the
-  0.9.2 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.2.
-- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.2.
+- Download OpenSynd-0.9.3-Windows-x64.zip from the
+  0.9.3 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.3.
+- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.3.
 - Requires Windows 10/11 x64 and the latest
   Microsoft Visual C++ x64 Redistributable: https://aka.ms/vc14/vc_redist.x64.exe.
 - Edit freesynd.ini in the extracted folder. Set data_dir to the full path of
