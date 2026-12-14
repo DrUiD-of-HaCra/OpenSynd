@@ -68,19 +68,82 @@ public:
     void draw(const Point2D &screenPos) override;
 
     void playMainAnimation() {
-        if (type_ != sfxt_BulletTrace) animationPlayer_->play(animationId_);
+        if ( type_ != sfxt_BulletTrace )
+        {
+            animationPlayer_->play( animationId_ );
+        }
     }
-    void setBulletTail(Point2D offset) { bulletTail_ = offset; }
-    Point2D bulletTail() const { return bulletTail_; }
-    void setBulletIntensity(int percent) { bulletIntensity_ = percent; }
-    int bulletIntensity() const { return bulletIntensity_; }
-    void setLaserTrace(bool laser) { laserTrace_ = laser; }
-    bool isLaserTrace() const { return laserTrace_; }
-    bool bulletTraceVisible() const { return !sfx_life_over_ && bulletIntensity_>0 && (!bulletFinished_ || elapsed_left_!=0); }
-    void finishBulletTrace() {
-        if (bulletFinished_) return;
+
+    // Set the trail endpoint offset in screen coordinates.
+    void setBulletTail( Point2D offset )
+    {
+        bulletTail_ = offset;
+    }
+
+    // Return the screen offset of the trail endpoint.
+    Point2D bulletTail( ) const
+    {
+        return bulletTail_;
+    }
+
+    // Set the brightness of this projectile's trail.
+    void setBulletIntensity( int percent )
+    {
+        bulletIntensity_ = percent;
+    }
+
+    // Return the configured trail brightness.
+    int bulletIntensity( ) const
+    {
+        return bulletIntensity_;
+    }
+
+    // Select the laser trail appearance.
+    void setLaserTrace( bool laser )
+    {
+        laserTrace_ = laser;
+    }
+
+    // Check whether the trail uses the laser appearance.
+    bool isLaserTrace( ) const
+    {
+        return laserTrace_;
+    }
+
+    // Set how long the impact light takes to fade.
+    void setBulletFadeMs( uint32_t milliseconds )
+    {
+        bulletFadeMs_ = milliseconds;
+    }
+
+    // Enable or disable this projectile's moving light.
+    void setProjectileLight( bool enabled )
+    {
+        projectileLight_ = enabled;
+    }
+
+    // Calculate the light intensity during flight or impact fade.
+    double bulletLightStrength( ) const;
+
+    // Check whether the projectile trail should still be drawn.
+    bool bulletTraceVisible( ) const
+    {
+        return !sfx_life_over_ && bulletIntensity_ > 0 && (!bulletFinished_ || elapsed_left_ != 0);
+    }
+
+    //! One small source at the head, fading at the contact point after flight.
+    void collectBulletLight( ) const;
+
+    // Begin fading the projectile light at its final position.
+    void finishProjectileLight( )
+    {
+        if ( bulletFinished_ )
+        {
+            return;
+        }
         bulletFinished_ = true;
-        elapsed_left_ = 40;
+        elapsed_left_ = type_ == sfxt_BulletTrace ? 40 : 0;
+        bulletFadeLeft_ = bulletFadeMs_;
     }
     //!
     void correctZ(int mapMaxZ);
@@ -101,10 +164,13 @@ protected:
     bool sfx_life_over_;
 
     uint32_t elapsed_left_;
-    Point2D bulletTail_{};
+    Point2D bulletTail_{ };
     int bulletIntensity_ = 100;
     bool bulletFinished_ = false;
     bool laserTrace_ = false;
+    bool projectileLight_ = false;
+    uint32_t bulletFadeMs_ = 120;
+    uint32_t bulletFadeLeft_ = 0;
 };
 
 }

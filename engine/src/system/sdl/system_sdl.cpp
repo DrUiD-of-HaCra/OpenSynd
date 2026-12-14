@@ -22,6 +22,9 @@
  */
 
 #include "system_sdl.h"
+#include "fs-engine/gfx/scenelighting.h"
+#include "fs-engine/gfx/emissive.h"
+#include "fs-engine/gfx/weather.h"
 #include "version.h"
 
 #ifdef HAVE_SDL_MIXER
@@ -74,6 +77,8 @@ SystemSDL::~SystemSDL() {
     // Destroy SDL_Image Lib
     IMG_Quit();
 
+    SDL_DestroyTexture( lightTarget_ );
+    SDL_DestroyTexture( lightOutput_ );
     SDL_DestroyTexture( mapTarget_ );
     if (pRenderer_) {
         SDL_DestroyRenderer(pRenderer_);
@@ -392,6 +397,7 @@ void SystemSDL::drawTargetReadiness() {
 // Render the larger or smaller map area in its native pixel coordinates.
 bool SystemSDL::beginMapView( int width, int height )
 {
+    mapZoom_ = 511.0 / (width - 129);
     if ( !mapTarget_ || width != mapWidth_ || height != mapHeight_ )
     {
         SDL_DestroyTexture( mapTarget_ );
@@ -421,6 +427,324 @@ void SystemSDL::endMapView( double zoom )
     const SDL_Rect source{ 129, 0, mapWidth_ - 129, mapHeight_ };
     const SDL_FRect destination{ 129, 0, float( source.w * zoom ), float( source.h * zoom ) };
     SDL_RenderCopyF( pRenderer_, mapTarget_, &source, &destination );
+}
+
+// Prepare the per-pixel lighting buffers for the frame.
+bool SystemSDL::beginFlatLighting( )
+{
+    const int step = fs_eng::SceneLighting::instance( ).lights.screenSpace && mapZoom_ == 0.5 ? 2 : 1;
+    if ( lightSourceWidth_ != mapWidth_ || lightSourceHeight_ != mapHeight_ || step != lightSampling_.step )
+    {
+        if ( lightTarget_ )
+        {
+            SDL_DestroyTexture( lightTarget_ );
+        }
+        if ( lightOutput_ )
+        {
+            SDL_DestroyTexture( lightOutput_ );
+        }
+        lightTarget_ = lightOutput_ = nullptr;
+        lightSourceWidth_ = mapWidth_;
+        lightSourceHeight_ = mapHeight_;
+        lightSampling_.step = step;
+        lightWidth_ = lightSampling_.width( mapWidth_ );
+        lightHeight_ = lightSampling_.height( mapHeight_ );
+    }
+    if ( !lightTarget_ )
+    {
+        lightTarget_ = SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                                          lightSourceWidth_, lightSourceHeight_ );
+    }
+    if ( !lightOutput_ )
+    {
+        lightOutput_ = SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                          lightWidth_, lightHeight_ );
+    }
+    if ( !lightTarget_ || !lightOutput_ )
+    {
+        return false;
+    }
+    lightPreviousTarget_ = SDL_GetRenderTarget( pRenderer_ );
+    if ( SDL_SetRenderTarget( pRenderer_, lightTarget_ ) != 0 )
+    {
+        return false;
+    }
+    SDL_RenderSetScale( pRenderer_, 1, 1 );
+    SDL_RenderSetViewport( pRenderer_, nullptr );
+    SDL_RenderSetClipRect( pRenderer_, nullptr );
+    SDL_SetRenderDrawColor( pRenderer_, 0, 0, 0, 255 );
+    SDL_RenderClear( pRenderer_ );
+    return true;
+}
+
+// Sample the environmental lighting for a map pixel.
+fs_utl::EnvironmentView SystemSDL::sampleEnvironment( )
+{
+    const auto& console = fs_eng::SceneLighting::instance( );
+    return environmentState_.sample( console.environment, sceneTime_,
+                                     console.lights.enabled ? console.lights.ambient / 100.0 : 1.0,
+                                     campaignHour_ );
+}
+
+// Apply the lighting accumulated for this frame.
+bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatLight>& lights, int halfWidth,
+                                 int halfHeight, FlatShadowStats* shadowStats,
+                                 const std::vector<FlatLightReceiver>* receivers )
+{
+    if ( shadowStats )
+    {
+        *shadowStats = { };
+    }
+    const auto settings = fs_eng::SceneLighting::instance( ).lights;
+    const auto environment = sampleEnvironment( );
+    const float ambient = float( std::clamp( environment.ambient, 0.0, 1.0 ) );
+    const float intensity =
+        ambient + ((std::max)( ambient, settings.intensity / 100.0f ) - ambient) *
+                      float( environment.artificialLightStrength( settings.dayAuto != 0 ) );
+    lightPixels_.resize( lightWidth_ * lightHeight_ );
+    auto& readPixels = lightSampling_.step == 1 ? lightPixels_ : lightSourcePixels_;
+    readPixels.resize( size_t( lightSourceWidth_ ) * lightSourceHeight_ );
+    bool success = SDL_RenderReadPixels( pRenderer_, nullptr, SDL_PIXELFORMAT_ARGB8888, readPixels.data( ),
+                                            lightSourceWidth_ * 4 ) == 0;
+    if ( success && lightSampling_.step > 1 )
+    {
+        for ( int y = 0; y < lightHeight_; ++y )
+        {
+            for ( int x = 129; x < lightWidth_; ++x )
+            {
+                lightPixels_[size_t( y ) * lightWidth_ + x] =
+                    readPixels[size_t( lightSampling_.sourceY( y ) ) * lightSourceWidth_ +
+                               lightSampling_.sourceX( x )];
+            }
+        }
+    }
+    {
+
+        bool changed = !lightPaletteValid_;
+        for ( int i = 0; i < 256; ++i )
+        {
+            const auto a = lightPalette_[i];
+            const auto b = palette[i];
+            changed = changed || a.r != b.r || a.g != b.g || a.b != b.b;
+        }
+        if ( success && changed )
+        {
+            lightRgb_.clear( );
+            for ( int i = 0; i < 256; ++i )
+            {
+                const auto c = palette[i];
+                // Keep 4-bit material slots ahead of duplicate lookup/filler colors.
+                lightRgb_.try_emplace( (uint32_t( c.r ) << 16) | (uint32_t( c.g ) << 8) | c.b,
+                                       static_cast<uint8_t>( i ) );
+            }
+            for ( int rgb = 0; rgb < 32768; ++rgb )
+            {
+                lightNearest_[rgb] = static_cast<uint8_t>(
+                    nearestLightColor( palette, ((rgb >> 10) & 31) * 255.0f / 31,
+                                       ((rgb >> 5) & 31) * 255.0f / 31, (rgb & 31) * 255.0f / 31 ) );
+            }
+        }
+        if ( success && (changed || lightTint_ != settings.color) )
+        {
+            const auto tint = settings.color < 0 ? FSColor{ 255, 255, 255, 255 } : palette[settings.color];
+            for ( int i = 0; i < 256; ++i )
+            {
+                for ( int level = 0; level <= 32; ++level )
+                {
+                    const auto source = palette[i];
+                    const float factor = level / 32.0f;
+                    const auto index = nearestLightColor( palette, source.r * factor * tint.r / 255,
+                                                          source.g * factor * tint.g / 255,
+                                                          source.b * factor * tint.b / 255 );
+                    lightShadeIndices_[i][level] = uint8_t( index );
+                    const auto c = palette[index];
+                    lightShades_[i][level] =
+                        0xff000000u | (uint32_t( c.r ) << 16) | (uint32_t( c.g ) << 8) | c.b;
+                }
+            }
+            lightPalette_ = palette;
+            lightTint_ = settings.color;
+            lightPaletteValid_ = true;
+        }
+    }
+    if ( success )
+    {
+        {
+
+            FlatShadowStats stats;
+            if ( settings.shadows )
+            {
+                const auto start = std::chrono::steady_clock::now( );
+                shadowKernel_.build( lightLevels_, lightWidth_, lightHeight_, 129, lights, settings.radius,
+                                     halfWidth, halfHeight, ambient, intensity, settings.falloff,
+                                     settings.shadowSteps, lightKernel_, stats, receivers,
+                                     settings.gouraud != 0 );
+                stats.milliseconds =
+                    std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now( ) - start )
+                        .count( );
+            }
+            else
+            {
+                buildFlatLightLevels( lightLevels_, lightWidth_, lightHeight_, 129, lights, settings.radius,
+                                      halfWidth, halfHeight, ambient, intensity, settings.falloff,
+                                      &lightKernel_ );
+            }
+            if ( shadowStats )
+            {
+                *shadowStats = stats;
+            }
+        }
+        auto* emission = EmissionFrame::active;
+        if ( emission && emission->mask.size( ) == lightPixels_.size( ) )
+        {
+            {
+
+                emission->illuminate( lightLevels_, receivers, ambient, settings.gouraud != 0 );
+            }
+            emission->emissivePixels = std::count_if( emission->mask.begin( ), emission->mask.end( ),
+                                                      []( auto value )
+                                                      {
+                                                          return value != 0;
+                                                      } );
+            {
+
+                emission->buildGlow( emissionGlow_, lightPixels_, receivers );
+            }
+        }
+        else
+        {
+            emission = nullptr;
+        }
+        bool paletteWeather = false;
+        {
+
+            if ( environment.enabled )
+            {
+                weatherPalettes_.loadOriginals( );
+            }
+            paletteWeather = environment.enabled && weatherPalettes_.available( );
+
+            if ( paletteWeather )
+            {
+                weatherPaletteLighting_.prepare( palette, lightShades_, weatherPalettes_, environment,
+                                                 settings.color );
+            }
+            else if ( environment.enabled )
+            {
+                environmentPalette_.prepare( palette, environment );
+            }
+        }
+        int phaseX = 0;
+        int phaseY = 0;
+        {
+
+            std::array<int, 64> ambientShades;
+            std::array<float, 64> thresholds;
+            const int period = settings.dither ? settings.dither : 1;
+            for ( int y = 0; y < period; ++y )
+            {
+                for ( int x = 0; x < period; ++x )
+                {
+                    thresholds[y * period + x] =
+                        settings.dither ? (lightBayer( x, y, period ) + 0.5f) / (period*period) : 0.5f;
+                    ambientShades[y * period + x] = lightShade( ambient, x, y, settings.dither );
+                }
+            }
+            const bool stableDither = mapZoom_ < 1;
+            phaseX = stableDither ? ((lightMapOrigin_.x-129) % period + period) % period : 0;
+            phaseY = stableDither ? (lightMapOrigin_.y % period + period) % period : 0;
+            const auto& rgbSources = lightRgb_;
+            colorRows_.run(
+                lightHeight_, 1,
+                [&]( int first, int last )
+                {
+                    for ( int y = first; y < last; ++y )
+                    {
+                        for ( int x = 129; x < lightWidth_; ++x )
+                        {
+                            auto& pixel = lightPixels_[y * lightWidth_ + x];
+                            const auto rgb = ((pixel >> 19) & 31) * 1024 + ((pixel >> 11) & 31) * 32 +
+                                             ((pixel >> 3) & 31);
+                            const size_t index = size_t( y ) * lightWidth_ + x;
+                            const float level =
+                                emission ? (std::max)( lightLevels_[index], emission->mask[index] / 255.0f )
+                                         : lightLevels_[index];
+                            const int dx = lightSampling_.sourceX( x ) + phaseX;
+                            const int dy = lightSampling_.sourceY( y ) + phaseY;
+                            const int phase = (dy%period) * period + dx % period;
+                            const float scaled = level * 32;
+                            const int base = static_cast<int>( scaled );
+                            const int shade =
+                                level == ambient
+                                    ? ambientShades[phase]
+                                    : (std::min)( 32, base + ((scaled-base) > thresholds[phase]) );
+                            const auto exact = rgbSources.find( pixel & 0xffffffu );
+                            const auto source =
+                                exact == rgbSources.end( ) ? lightNearest_[rgb] : exact->second;
+                            auto outputIndex = lightShadeIndices_[source][shade];
+                            pixel = lightShades_[source][shade];
+                            const bool ground = receivers && receivers->size( ) == lightPixels_.size( ) &&
+                                                (*receivers)[index].x >= 0 &&
+                                                !(*receivers)[index].object &&
+                                                (*receivers)[index].surface == ReceiverSurface::Plane;
+                            if ( paletteWeather )
+                            {
+                                pixel = weatherPaletteLighting_.color(
+                                    source, shade, emission ? emission->mask[index] : 0, ground );
+                            }
+                            if ( emission && emission->glow && emissionGlow_[index] )
+                            {
+                                const auto bloom = emissionGlow_[index];
+                                const int red = (std::min)( 255, int( (pixel >> 16) & 255 ) +
+                                                                       int( (bloom >> 16) & 255 ) );
+                                const int green = (std::min)( 255, int( (pixel >> 8) & 255 ) +
+                                                                         int( (bloom >> 8) & 255 ) );
+                                const int blue = (std::min)( 255, int( pixel & 255 ) + int( bloom & 255 ) );
+                                if ( paletteWeather )
+                                {
+                                    pixel = 0xff000000u | (uint32_t( red ) << 16) |
+                                            (uint32_t( green ) << 8) | blue;
+                                }
+                                else
+                                {
+                                    outputIndex = lightNearest_[((red >> 3) << 10) |
+                                                                ((green >> 3) << 5) | (blue >> 3)];
+                                    const auto color = palette[outputIndex];
+                                    pixel = 0xff000000u | (uint32_t( color.r ) << 16) |
+                                            (uint32_t( color.g ) << 8) | color.b;
+                                }
+                            }
+                            if ( environment.enabled && !paletteWeather )
+                            {
+                                pixel = environmentPalette_.color(
+                                    outputIndex, emission ? emission->mask[index] : 0, ground );
+                            }
+                        }
+                    }
+                } );
+        }
+        {
+
+            weatherParticles( lightPixels_, lightWidth_, lightHeight_, environment, sceneTime_,
+                              receivers, lightSampling_, &lightLevels_ );
+        }
+        {
+
+            success = SDL_UpdateTexture( lightOutput_, nullptr, lightPixels_.data( ), lightWidth_ * 4 ) == 0;
+        }
+    }
+
+    SDL_SetRenderTarget( pRenderer_, lightPreviousTarget_ );
+    const SDL_Rect area{ 129, 0, lightSourceWidth_ - 129, lightSourceHeight_ };
+    const SDL_Rect reduced{ 129, 0, lightWidth_ - 129, lightHeight_ };
+    SDL_SetTextureScaleMode( lightOutput_, SDL_ScaleModeNearest );
+    // Readback failure still presents the original map, never a black frame.
+    if ( SDL_RenderCopy( pRenderer_, success ? lightOutput_ : lightTarget_, success ? &reduced : &area,
+                         &area ) != 0 )
+    {
+        success = false;
+    }
+    return success;
 }
 
 bool SystemSDL::resetRenderTarget() {
@@ -690,6 +1014,10 @@ bool like(int a, int b) {
  * @param color 
  */
 void SystemSDL::drawPoint (Point2D position, fs_eng::FSColor color) {
+    if ( const auto* emission = EmissivePrimitiveScope::active )
+    {
+        emission->stamp( position.x, position.y );
+    }
     SDL_SetRenderDrawColor( pRenderer_, color.r, color.g, color.b, color.a );
     SDL_RenderDrawPoint(pRenderer_, position.x, position.y);
 }
@@ -807,6 +1135,36 @@ void SystemSDL::drawDashedHLine(Point2D start, int length, int dashLength, int d
  * @param color 
  */
 void SystemSDL::drawLine(Point2D start, Point2D end, fs_eng::FSColor color) {
+    if ( EmissivePrimitiveScope::active )
+    {
+        // Rasterize once for both color and ownership/emission. This avoids
+        // a mask at pixels that SDL's independent line rasterizer did not draw.
+        const int dx = std::abs( end.x - start.x );
+        const int dy = -std::abs( end.y - start.y );
+        const int sx = start.x < end.x ? 1 : -1;
+        const int sy = start.y < end.y ? 1 : -1;
+        int error = dx + dy;
+        for ( ;; )
+        {
+            drawPoint( start, color );
+            if ( start.x == end.x && start.y == end.y )
+            {
+                break;
+            }
+            const int twice = 2 * error;
+            if ( twice >= dy )
+            {
+                error += dy;
+                start.x += sx;
+            }
+            if ( twice <= dx )
+            {
+                error += dx;
+                start.y += sy;
+            }
+        }
+        return;
+    }
     SDL_SetRenderDrawColor( pRenderer_, color.r, color.g, color.b, color.a );
     SDL_RenderDrawLine( pRenderer_, start.x, start.y, end.x, end.y );
 }

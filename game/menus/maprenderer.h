@@ -27,9 +27,13 @@
 #define MENUS_MAPRENDERER_H_
 
 #include <list>
+#include "fs-engine/gfx/shadowcache.h"
+#include "fs-kernel/model/time.h"
+#include "fs-engine/camera_zoom.h"
 #include <vector>
 #include <set>
 #include <map>
+#include <chrono>
 
 #include "fs-utils/common.h"
 #include "fs-engine/enginecommon.h"
@@ -37,6 +41,14 @@
 #include "fs-kernel/model/position.h"
 #include "fs-kernel/model/mission.h"
 #include "squadselection.h"
+
+namespace fs_eng
+{
+struct FlatLightReceiver;
+struct LightInspection;
+struct FlatLight;
+struct EmissionFrame;
+}
 
 class PoolableResource {
 public:
@@ -140,7 +152,17 @@ public:
 
     void init(fs_knl::Mission *pMission, SquadSelection *pSelection);
 
-    void render( const Point2D& worldPos, int width, int height );
+    // Return campaign time for mission presentation.
+    fs_knl::GameTime campaignTime( ) const;
+
+    // Advance the clock used by map presentation.
+    void advanceTime( uint32_t elapsed )
+    {
+        visualMs_ += elapsed;
+    }
+
+    // Draw the visible map and its mission objects.
+    void render( const Point2D& worldPos, const fs_eng::CameraZoom& zoom );
 
 private:
     //! The width of the left control panel in Gameplaymenu
@@ -159,15 +181,32 @@ private:
     //! Get the hashkey of the tile for the given object
     static int tileHashKey(fs_knl::MapObject * m);
 
-    int viewWidth_ = 640;
-    int viewHeight_ = 400;
     void listObjectsToDraw(const Point2D &viewport);
     bool isObjectInsideDrawingArea(fs_knl::MapObject *pObject, const Point2D &viewport);
-    int drawObjectsOnTile(const fs_knl::TilePoint & tilePos, const Point2D &screenPos);
+
+    // Draw the objects assigned to this tile in depth order.
+    int drawObjectsOnTile( const fs_knl::TilePoint& tilePos, const Point2D& screenPos,
+                           std::vector<fs_eng::FlatLightReceiver>* receivers, bool windows = false );
     void addObjectToDraw(fs_knl::MapObject *pObject);
     void freeUnreleasedResources();
 
 private:
+    fs_eng::ShadowCellCache shadowCache_;
+    uint64_t shadowMapRevision_ = 0;
+    uint64_t shadowRulesRevision_ = 0;
+    std::vector<uint8_t> shadowNeeded_;
+    int viewWidth_ = 640;
+    int viewHeight_ = 400;
+    int lightWidth_ = 640;
+    int lightHeight_ = 400;
+    fs_eng::LightViewport lightSampling_;
+    fs_knl::GameTime campaignStart_;
+    uint64_t visualMs_ = 0;
+    uint64_t lastVisualMs_ = 0;
+    double exposure_ = 1.0 / 30;
+    std::array<double, 4> foregroundStrength_{ };
+    std::array<bool, 4> foregroundOccluded_{ };
+    std::chrono::steady_clock::time_point foregroundTime_{ };
     fs_knl::Mission *pMission_;
     fs_knl::Map *pMap_;
     SquadSelection *pSelection_;
@@ -175,6 +214,9 @@ private:
     Pool<ObjectToDraw> pool_;
     /*! This map contains for each tile the list of objects to draw.*/
     std::map<int, ObjectToDraw *> objectsByTile_;
+    // Animated facade overlays belong to the wall tile, not the object layer above it.
+    std::map<int, ObjectToDraw*> windowsByTile_;
+
 };
 
 #endif  // MENUS_MAPRENDERER_H_

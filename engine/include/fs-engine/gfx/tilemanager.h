@@ -28,6 +28,7 @@
 
 #include "fs-utils/common.h"
 #include "fs-engine/gfx/tile.h"
+#include "fs-engine/gfx/tileshadows.h"
 #include "fs-engine/gfx/fstexture.h"
 
 namespace fs_eng {
@@ -81,6 +82,21 @@ public:
     //! Draws the tile to the screen
     bool drawTile(const Tile *tile, int x, int y);
 
+    // Return the revision used to invalidate cached shadow geometry.
+    uint64_t shadowRevision( ) const
+    {
+        return shadowRevision_;
+    }
+
+    // Look up the shadow shape assigned to the tile ID.
+    TileShadowKind shadowKind( const Tile* tile ) const
+    {
+        return shadowRules_.kind( tile->id( ), tile->notTransparent( ), tile->type( ) );
+    }
+
+    // Reload the tile geometry overrides and advance their revision.
+    void reloadShadowRules( );
+
 protected:
     //! Load a given tile
     void loadTile(int id, const uint8_t * tileData, uint8 *typesData, uint8_t *tilesetBuffer);
@@ -100,6 +116,8 @@ protected:
     std::unique_ptr<FSTexture> tilesTexture_;
     //! The palette used for the texture of tiles
     fs_eng::Palette palette_;
+    uint64_t shadowRevision_ = 0;
+    TileShadowRules shadowRules_;
 };
 
 }

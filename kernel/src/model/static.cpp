@@ -1,3 +1,4 @@
+#include "fs-engine/gfx/emissive.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -809,6 +810,12 @@ Tree::Tree(uint16_t anId, Map *pMap, uint16_t baseAnim) :
 }
 
 void Tree::draw(const Point2D &screenPos) {
+    if ( isDrawable( ) && animationPlayer_->isCurrentAnimation( burningAnim_ ) )
+    {
+        fs_eng::collectFireLight( pos_.tx + pos_.ox / 256.0, pos_.ty + pos_.oy / 256.0,
+                                  pos_.tz + pos_.oz / 128.0 + 0.75, id( ), 2.0, 0.85 );
+    }
+
     Point2D posWithOffs = addOffs(screenPos);
     animationPlayer_->draw(posWithOffs, 0);
 }

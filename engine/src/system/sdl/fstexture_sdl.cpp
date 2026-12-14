@@ -19,12 +19,258 @@
  */
 
 #include "fstexture_sdl.h"
+#include "fs-engine/gfx/gridshadow.h"
+#include "fs-engine/gfx/emissive.h"
+#include "fs-engine/gfx/foreground.h"
 
 #include <format>
 
 #include "fs-utils/log/log.h"
 
 namespace fs_eng {
+
+
+// Draw the texture with foreground cutouts applied.
+bool FSTextureSDL::renderForeground( Point2D src, Point2D dst, int width, int height, int ratio,
+                                     bool flipped )
+{
+    auto* frame = ForegroundFrame::active;
+    if ( !frame || !frame->scenery || !pSurface_ || pSurface_->format->BytesPerPixel != 1 || ratio <= 0 )
+    {
+        return false;
+    }
+    const int w = width * ratio;
+    const int h = height * ratio;
+    bool overlaps = false;
+    for ( const auto& a : frame->agents )
+    {
+        if ( frame->eligible( a ) && dst.x < a.x + 48 && dst.x + w > a.x - 48 && dst.y < a.y + 32 &&
+             dst.y + h > a.y - 32 )
+        {
+            overlaps = true;
+        }
+    }
+    if ( !overlaps )
+    {
+        return false;
+    }
+    Uint32 key;
+    const bool keyed = SDL_GetColorKey( pSurface_, &key ) == 0;
+    foregroundPixels_.assign( size_t( w ) * h, 0 );
+    bool removed = false;
+    for ( int y = 0; y < h; ++y )
+    {
+        for ( int x = 0; x < w; ++x )
+        {
+            const int sx = src.x + (flipped ? width - 1 - x / ratio : x / ratio);
+            const int sy = src.y + y / ratio;
+            if ( sx < 0 || sy < 0 || sx >= pSurface_->w || sy >= pSurface_->h )
+            {
+                continue;
+            }
+            const auto pixel = static_cast<const uint8_t*>( pSurface_->pixels )[sy * pSurface_->pitch + sx];
+            if ( keyed && pixel == key )
+            {
+                continue;
+            }
+            frame->observe( dst.x + x, dst.y + y );
+            if ( frame->removes( dst.x + x, dst.y + y ) )
+            {
+                removed = true;
+                continue;
+            }
+            const auto c = pSurface_->format->palette->colors[pixel];
+            foregroundPixels_[size_t( y ) * w + x] =
+                0xff000000u | (Uint32( c.r ) << 16) | (Uint32( c.g ) << 8) | c.b;
+        }
+    }
+    if ( !removed )
+    {
+        return false;
+    }
+    if ( !foregroundTexture_ || foregroundWidth_ < w || foregroundHeight_ < h )
+    {
+        if ( foregroundTexture_ )
+        {
+            SDL_DestroyTexture( foregroundTexture_ );
+        }
+        foregroundWidth_ = w;
+        foregroundHeight_ = h;
+        foregroundTexture_ =
+            SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h );
+        if ( !foregroundTexture_ )
+        {
+            frame->scenery = false;
+            return false;
+        }
+        SDL_SetTextureBlendMode( foregroundTexture_, SDL_BLENDMODE_BLEND );
+    }
+    const SDL_Rect source{ 0, 0, w, h };
+    const SDL_Rect destination{ dst.x, dst.y, w, h };
+    if ( SDL_UpdateTexture( foregroundTexture_, &source, foregroundPixels_.data( ), w * sizeof(Uint32) ) !=
+         0 )
+    {
+        frame->scenery = false;
+        return false;
+    }
+    Uint8 r;
+    Uint8 g;
+    Uint8 b;
+    Uint8 alpha;
+    SDL_GetTextureColorMod( pTexture_, &r, &g, &b );
+    SDL_GetTextureAlphaMod( pTexture_, &alpha );
+    SDL_SetTextureColorMod( foregroundTexture_, r, g, b );
+    SDL_SetTextureAlphaMod( foregroundTexture_, alpha );
+    if ( SDL_RenderCopy( pRenderer_, foregroundTexture_, &source, &destination ) == 0 )
+    {
+        return true;
+    }
+    frame->scenery = false;
+    return false;
+}
+
+// Mark the texture's opaque pixels with the current light receiver.
+void FSTextureSDL::stampObjectReceiver( Point2D src, Point2D dst, int width, int height, int ratio,
+                                        bool flipped )
+{
+    auto* scope = FlatObjectReceiverScope::active;
+    auto* emission = EmissionFrame::active;
+    auto* tile = FlatTileReceiverScope::active;
+    if ( (!scope && !emission && (!tile || !tile->pixels)) || !pSurface_ ||
+         pSurface_->format->BytesPerPixel != 1 || ratio <= 0 )
+    {
+        return;
+    }
+    Uint32 key;
+    const bool keyed = SDL_GetColorKey( pSurface_, &key ) == 0;
+    const auto sampling = tile ? tile->sampling : scope ? scope->sampling : emission->sampling;
+    const int left = sampling.firstX( (std::max)( 129, dst.x ) );
+    const int top = sampling.firstY( (std::max)( 0, dst.y ) );
+    const int targetWidth = tile ? tile->width : scope ? scope->width : emission->width;
+    const int targetHeight = tile ? tile->height : scope ? scope->height : emission->height;
+    const int right = (std::min)( 129 + (targetWidth-129) * sampling.step, dst.x + width * ratio );
+    const int bottom = (std::min)( targetHeight * sampling.step, dst.y + height * ratio );
+    // Sampling may hide a one-pixel lamp, but its local light must remain
+    // stable while the camera pans. Observe skipped emissive texels only for
+    // fixtures that contribute a local source; ownership/masks stay reduced.
+    auto* draw = EmissionDrawScope::active;
+    if ( sampling.step > 1 && emission && emission->local && draw && draw->rule && draw->rule->radius > 0 )
+    {
+        for ( int y = (std::max)( 0, dst.y ); y < bottom; ++y )
+        {
+            for ( int x = (std::max)( 129, dst.x ); x < right; ++x )
+            {
+                if ( sampling.firstX( x ) == x && sampling.firstY( y ) == y )
+                {
+                    continue;
+                }
+                const int sx =
+                    src.x + (flipped ? width - 1 - (x-dst.x) / ratio : (x-dst.x) / ratio);
+                const int sy = src.y + (y-dst.y) / ratio;
+                if ( sx < 0 || sy < 0 || sx >= pSurface_->w || sy >= pSurface_->h )
+                {
+                    continue;
+                }
+                const auto pixel =
+                    static_cast<const uint8_t*>( pSurface_->pixels )[sy * pSurface_->pitch + sx];
+                if ( (!keyed || pixel != key) &&
+                     (!ForegroundFrame::active || !ForegroundFrame::active->removes( x, y )) )
+                {
+                    draw->stamp( x, y, pixel, sx - src.x, sy - src.y );
+                }
+            }
+        }
+    }
+    if ( tile && ratio == 1 && !flipped && width == 64 && height == 48 )
+    {
+        auto* foreground = ForegroundFrame::active;
+        bool cutout = false;
+        if ( foreground )
+        {
+            for ( const auto& a : foreground->agents )
+            {
+                if ( a.strength > 0 && foreground->eligible( a ) && dst.x < a.x + 48 &&
+                     dst.x + 64 > a.x - 48 && dst.y < a.y + 32 && dst.y + 48 > a.y - 32 )
+                {
+                    cutout = true;
+                }
+            }
+        }
+        const auto* source = static_cast<const uint8_t*>( pSurface_->pixels );
+        for ( int y = top, ry = sampling.targetY( top ); y < bottom; y += sampling.step, ++ry )
+        {
+            const int ly = y - dst.y;
+            const auto opaque = tile->tile->opaqueRow( ly );
+            const auto* sourceRow = source + (src.y+ly) * pSurface_->pitch + src.x;
+            auto* receiverRow = tile->pixels ? tile->pixels->data( ) + size_t( ry ) * targetWidth : nullptr;
+            auto* emissionRow = emission ? emission->mask.data( ) + size_t( ry ) * targetWidth : nullptr;
+            for ( int x = left, rx = sampling.targetX( left ); x < right; x += sampling.step, ++rx )
+            {
+                const int lx = x - dst.x;
+                const bool owns = receiverRow && ((opaque >> lx) & 1);
+                const auto color = sourceRow[lx];
+                const bool draws = emissionRow && (!keyed || color != key);
+                if ( (!owns && !draws) || (cutout && foreground->removes( x, y )) )
+                {
+                    continue;
+                }
+                if ( owns )
+                {
+                    receiverRow[rx] =
+                        cachedTileLightReceiver( tile->x, tile->y, tile->z, lx, ly, tile->kind );
+                }
+                if ( draws )
+                {
+                    emissionRow[rx] = draw && draw->rule ? draw->stamp( x, y, color, lx, ly ) : 0;
+                    // A displayed replacement may cover a pixel outside the
+                    // original tile's ownership mask; it still replaces its glow kind.
+                    if ( receiverRow )
+                    {
+                        receiverRow[rx].projectile = false;
+                    }
+                }
+            }
+        }
+        return;
+    }
+    for ( int y = top, ry = sampling.targetY( top ); y < bottom; y += sampling.step, ++ry )
+    {
+        const size_t row = size_t( ry ) * targetWidth;
+        for ( int x = left, rx = sampling.targetX( left ); x < right; x += sampling.step, ++rx )
+        {
+            const int sx = src.x + (flipped ? width - 1 - (x-dst.x) / ratio : (x-dst.x) / ratio);
+            const int sy = src.y + (y-dst.y) / ratio;
+            if ( sx < 0 || sy < 0 || sx >= pSurface_->w || sy >= pSurface_->h )
+            {
+                continue;
+            }
+            const auto pixel = static_cast<const uint8_t*>( pSurface_->pixels )[sy * pSurface_->pitch + sx];
+            if ( !keyed || pixel != key )
+            {
+                if ( ForegroundFrame::active && ForegroundFrame::active->removes( x, y ) )
+                {
+                    continue;
+                }
+                const size_t index = row + rx;
+                if ( scope )
+                {
+                    (*scope->pixels)[index] = scope->receiver;
+                }
+                else if ( tile && tile->pixels )
+                {
+                    (*tile->pixels)[index].projectile = false;
+                }
+                if ( emission )
+                {
+                    emission->mask[index] =
+                        EmissionDrawScope::active
+                            ? EmissionDrawScope::active->stamp( x, y, pixel, sx - src.x, sy - src.y )
+                            : 0;
+                }
+            }
+        }
+    }
+}
 
 /*!
  * @brief 
@@ -43,6 +289,10 @@ FSTextureSDL::FSTextureSDL(SDL_Renderer *pRenderer) {
  * @brief 
  */
 FSTextureSDL::~FSTextureSDL() {
+    if ( foregroundTexture_ )
+    {
+        SDL_DestroyTexture( foregroundTexture_ );
+    }
     freeSurface();
     freeTexture();
     pRenderer_ = nullptr;
@@ -83,6 +333,12 @@ void FSTextureSDL::freeTexture() {
  * @param height 
  */
 void FSTextureSDL::render(Point2D src, Point2D dst, int width, int height) {
+    const bool foreground = renderForeground( src, dst, width, height, 1, false );
+    stampObjectReceiver( src, dst, width, height, 1, false );
+    if ( foreground )
+    {
+        return;
+    }
     //Set rendering space and render to screen
     SDL_Rect renderQuad = { dst.x, dst.y, width, height };
     SDL_Rect tileQuad = { src.x, src.y, width, height };
@@ -92,6 +348,12 @@ void FSTextureSDL::render(Point2D src, Point2D dst, int width, int height) {
 }
 
 void FSTextureSDL::renderStretch(Point2D src, Point2D dst, int width, int height, int ratio) {
+    const bool foreground = renderForeground( src, dst, width, height, ratio, false );
+    stampObjectReceiver( src, dst, width, height, ratio, false );
+    if ( foreground )
+    {
+        return;
+    }
     //Set rendering space and render to screen
     SDL_Rect renderQuad = { dst.x, dst.y, width*ratio, height*ratio };
     SDL_Rect tileQuad = { src.x, src.y, width, height};
@@ -110,6 +372,12 @@ void FSTextureSDL::renderStretch(Point2D src, Point2D dst, int width, int height
  * @param flipped True means to flip the texture in horizontal
  */
 void FSTextureSDL::renderExtended(Point2D src, Point2D dst, int width, int height, int ratio, bool flipped) {
+    const bool foreground = renderForeground( src, dst, width, height, ratio, flipped );
+    stampObjectReceiver( src, dst, width, height, ratio, flipped );
+    if ( foreground )
+    {
+        return;
+    }
     //Set rendering space and render to screen
     SDL_Rect renderQuad = { dst.x, dst.y, width*ratio, height*ratio };
     SDL_Rect tileQuad = { src.x, src.y, width, height};

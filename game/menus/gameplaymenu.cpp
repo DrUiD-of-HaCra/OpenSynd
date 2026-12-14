@@ -25,6 +25,9 @@
  */
 
 #include "gameplaymenu.h"
+#include "core/regionweather.h"
+#include "fs-engine/gfx/scenelighting.h"
+#include <random>
 #include "fs-engine/appcontext.h"
 #include "menus/mapviewbounds.h"
 
@@ -156,6 +159,15 @@ bool GameplayMenu::handleBeforeShow() {
     cameraZoom_ = {};
     selectionBoxActive_ = selectionBoxPending_ = quietPause_ = false;
     mission_ = g_missionCtrl.mission();
+    auto& scene = fs_eng::SceneLighting::instance( );
+    static std::mt19937 weatherRandom( std::random_device{ }( ) );
+    scene.environment = { };
+    scene.previewTime = scene.previewWeather = 0;
+    scene.regionalWeather = region_weather::forMission( mission_->sourceMissionId,
+        g_Session.currentTime( ).currentDay( ), std::uniform_int_distribution<int>( 0, 9 )( weatherRandom ) )
+        .value_or( fs_utl::Weather::Original );
+    scene.environment.weather = scene.regionalWeather;
+    scene.environment.weatherEffects = g_Ctx.weatherEnabled( );
     mission_->start(g_gameCtrl.weaponManager());
     // init selection to the first selectable agent
     selection_.setSquad(mission_->getSquad());
@@ -215,6 +227,7 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
         return true;
     }
     g_System.advanceCursorTime( elapsed );
+    map_renderer_.advanceTime( elapsed );
     tick_count_ += elapsed;
 
     if (mission_->isRunning()) {
@@ -253,19 +266,15 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
 }
 
 void GameplayMenu::handleRender() {
-    if ( cameraZoom_.scale( ) == 1.0 )
+    if ( g_System.beginMapView( 129 + cameraZoom_.width( ), cameraZoom_.height( ) ) )
     {
-        map_renderer_.render( displayOriginPt_, 511, 400 );
-    }
-    else if ( g_System.beginMapView( 129 + cameraZoom_.width( ), cameraZoom_.height( ) ) )
-    {
-        map_renderer_.render( cameraZoom_.renderOrigin( displayOriginPt_ ), cameraZoom_.width( ), cameraZoom_.height( ) );
+        map_renderer_.render( displayOriginPt_, cameraZoom_ );
         g_System.endMapView( cameraZoom_.scale( ) );
     }
     else
     {
         cameraZoom_.change( 0, {384, 200}, displayOriginPt_, true );
-        map_renderer_.render( displayOriginPt_, 511, 400 );
+        map_renderer_.render( displayOriginPt_, cameraZoom_ );
     }
     if ( selectionBoxActive_ )
     {
@@ -282,6 +291,19 @@ void GameplayMenu::handleRender() {
     drawMissionHint();
     drawWeaponSelectors();
     mm_renderer_.render(missionPalette_);
+    const auto& scene = fs_eng::SceneLighting::instance( );
+    const double hour = scene.previewTime ? scene.environment.hour : map_renderer_.campaignTime( ).fractionalHour( );
+    const int minutes = static_cast<int>( hour * 60 ) % (24 * 60);
+    std::string clock = std::format( "{:02}:{:02}", minutes / 60, minutes % 60 );
+    if ( scene.previewTime || scene.previewWeather )
+    {
+        clock += " PREVIEW";
+    }
+    auto* clockFont = getMenuFont( fs_eng::FontManager::SIZE_2 );
+    const int clockWidth = clockFont->textWidth( clock.c_str( ) );
+    g_System.drawFillRect( { 628 - clockWidth, 4 }, clockWidth + 8, clockFont->textHeight( ) + 6,
+                           menu_manager_->kMenuColorBlack );
+    clockFont->drawText( 632 - clockWidth, 7, clock.c_str( ), true );
 
     if (paused_ && !quietPause_) {
         drawPausePanel();
@@ -786,6 +808,24 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
     {
         centerCameraOnSelection( );
         handleMouseMotion( {last_motion_x_, last_motion_y_}, 0 );
+        return true;
+    }
+    if ( key.keyCode == fs_eng::kKeyCode_T )
+    {
+        auto& scene = fs_eng::SceneLighting::instance( );
+        constexpr double hours[]{ 0, 12, 19, 0 };
+        scene.previewTime = (scene.previewTime + 1) % 4;
+        scene.environment.sync = scene.environment.cycle = scene.previewTime == 0;
+        scene.environment.hour = hours[scene.previewTime];
+        ++scene.environment.clockRevision;
+        return true;
+    }
+    if ( key.keyCode == fs_eng::kKeyCode_W && g_Ctx.weatherEnabled( ) )
+    {
+        auto& scene = fs_eng::SceneLighting::instance( );
+        scene.previewWeather = (scene.previewWeather + 1) % 3;
+        const fs_utl::Weather choices[]{ scene.regionalWeather, fs_utl::Weather::Clear, fs_utl::Weather::Rainy };
+        scene.environment.weather = choices[scene.previewWeather];
         return true;
     }
     if ( key.keyCode == fs_eng::kKeyCode_Home )

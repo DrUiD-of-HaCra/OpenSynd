@@ -42,6 +42,12 @@ public:
 
     bool loadMap(uint8_t *mapData);
 
+    // Return the version used for cached map geometry.
+    uint64_t geometryRevision( ) const
+    {
+        return geometryRevision_;
+    }
+
     uint16_t id() { return id_; }
     int width() { return map_width_; }
     int height() { return map_height_; }
@@ -73,6 +79,7 @@ public:
 protected:
     /*!  Every map has a unique ID which is used to identify the
     name of the file containing map data.*/
+    uint64_t geometryRevision_ = 0;
     uint16_t id_;
     int max_x_, max_y_, max_z_;
     fs_eng::Tile **a_tiles_;

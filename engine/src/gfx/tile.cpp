@@ -50,6 +50,42 @@ Tile::Tile(int id, bool notAlpha, EType type, Point2D textLoc)
     textureLocation_ = textLoc;
 }
 
+// Return the diagnostic name for this tile type.
+const char* Tile::typeName( ) const
+{
+    static const char* names[] = { "None",     "SlopeSN",    "SlopeNS",       "SlopeEW",    "SlopeWE",
+                                   "Ground",   "RoadSideEW", "RoadSideWE",    "RoadSideSN", "RoadSideNS",
+                                   "Wall",     "RoadCurve",  "HandrailLight", "Roof",       "RoadPedCross",
+                                   "RoadMark", "Unknown" };
+    const int index = static_cast<int>( type_ );
+    return index >= 0 && index < kNbTypes ? names[index] : "Invalid";
+}
+
+// Record the tile's opaque texels for later coverage tests.
+void Tile::setOpaquePixels( const uint8_t* pixels )
+{
+    opaquePixels_.resize( kTileWidth * kTileHeight );
+    opaqueRows_.fill( 0 );
+    for ( int y = 0; y < kTileHeight; ++y )
+    {
+        for ( int x = 0; x < kTileWidth; ++x )
+        {
+            opaquePixels_[y * kTileWidth + x] = pixels[(kTileHeight - 1 - y) * kTileWidth + x] != 255;
+            if ( opaquePixels_[y * kTileWidth + x] )
+            {
+                opaqueRows_[y] |= uint64_t( 1 ) << x;
+            }
+        }
+    }
+}
+
+// Test whether the tile covers this texel.
+bool Tile::opaqueAt( int x, int y ) const
+{
+    return x >= 0 && y >= 0 && x < kTileWidth && y < kTileHeight && !opaquePixels_.empty( ) &&
+           opaquePixels_[y * kTileWidth + x];
+}
+
 /*bool Tile::drawTo(uint8 * screen, int swidth, int sheight, int x, int y) const
 {
     if (x + kTileWidth < 0 || y + kTileHeight < 0
@@ -105,7 +141,7 @@ uint8 Tile::getWalkData() {
         return 0x00;
     default:
         // else return the type of the tile
-        return type_;
+        return static_cast<uint8_t>( type_ );
     }
 }
 

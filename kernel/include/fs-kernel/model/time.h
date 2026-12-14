@@ -44,6 +44,20 @@ public:
     uint32_t currentDay() { return currentDay_; }
     uint32_t currentYear() { return currentYear_; }
 
+    //! Presentation only: retain campaign rate and fraction without mutating it.
+    GameTime projected( uint32_t elapsed ) const
+    {
+        auto result = *this;
+        result.updateTime( elapsed );
+        return result;
+    }
+
+    // Return the campaign hour including the fraction since the last hour.
+    double fractionalHour( ) const
+    {
+        return currentHour_ + double( timeElapsed_ ) / hourDurationInMs_;
+    }
+
     //! adds the given elapsed milliseconds to the current time
     uint32_t updateTime(uint32_t elapsed);
 

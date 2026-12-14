@@ -70,6 +70,7 @@ set(SOURCE_LIST
     "${PROJECT_SOURCE_DIR}/engine/src/gfx/logomanager.cpp"
     "${PROJECT_SOURCE_DIR}/engine/src/gfx/tile.cpp"
     "${PROJECT_SOURCE_DIR}/engine/src/gfx/tilemanager.cpp"
+    "${PROJECT_SOURCE_DIR}/engine/src/gfx/weatherpalettes.cpp"
     "${PROJECT_SOURCE_DIR}/engine/src/sound/audio.cpp"
     "${PROJECT_SOURCE_DIR}/engine/src/sound/musicmanager.cpp"
     "${PROJECT_SOURCE_DIR}/engine/src/sound/soundmanager.cpp"

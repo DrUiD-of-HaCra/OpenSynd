@@ -1,3 +1,4 @@
+#include "fs-engine/gfx/emissive.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -841,6 +842,13 @@ void PedInstance::playPersuadedAnimation() {
 }
 
 void PedInstance::draw(const Point2D &screenPos) {
+    if ( animationPlayer_->isCurrentAnimation( animations_.walkBurnAnimation ) ||
+         animationPlayer_->isCurrentAnimation( animations_.dyingBurnAnimation ) )
+    {
+        fs_eng::collectFireLight( pos_.tx + pos_.ox / 256.0, pos_.ty + pos_.oy / 256.0,
+                                  pos_.tz + pos_.oz / 128.0 + 0.4, id( ), 1.25, 0.75 );
+    }
+
 
     // ensure on map
     if (screenPos.x < 110 || screenPos.y < 0 || !isDrawable())

@@ -57,7 +57,7 @@ public:
     // Update the flight and trail settings for this weapon type.
     void setBulletProfile( int weaponType, BulletProfile profile );
 
-    enum class CombatOption { ExperimentalIPA, ExperimentalChest, FriendlyFire, FlyingBullets, AimCursor, CooldownRing, Count };
+    enum class CombatOption { ExperimentalIPA, ExperimentalChest, FriendlyFire, FlyingBullets, AimCursor, CooldownRing, Weather, Foreground, Count };
     // Save one combat preference while retaining the other profile settings.
     void updateCombatOption( CombatOption option, bool enabled );
 
@@ -96,6 +96,12 @@ public:
 
     // Change the cooldown ring option for this session.
     void setCooldownRing( bool enabled ) { combatOptions_[5] = enabled; }
+
+    // Apply the regional weather profile to this mission.
+    bool weatherEnabled( ) const { return combatOptions_[6]; }
+
+    // Reveal squad members when foreground scenery covers them.
+    bool foregroundCutout( ) const { return combatOptions_[7]; }
 
     AppContext();
     ~AppContext();
@@ -147,7 +153,7 @@ private:
     /*! True means the game will run in fullscreen. */
     static BulletProfile defaultBulletProfile( int weaponType );
     std::array<BulletProfile, 6> bulletProfiles_{};
-    std::array<bool, static_cast<size_t>( CombatOption::Count )> combatOptions_{true,true,false,true,true,true};
+    std::array<bool, static_cast<size_t>( CombatOption::Count )> combatOptions_{true,true,false,true,true,true,true,true};
     bool fullscreen_;
     int windowScale_;
     bool freeScaling_ = false;

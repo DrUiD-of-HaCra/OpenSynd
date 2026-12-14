@@ -126,6 +126,8 @@ enum class SurfaceType : uint8_t
  */
 class Mission {
 public:
+    int sourceMissionId = 0;
+
     /*!
      * List of all possible mission status.
      */

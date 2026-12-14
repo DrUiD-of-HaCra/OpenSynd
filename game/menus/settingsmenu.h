@@ -28,7 +28,7 @@ public:
         addOption( 350, 330, 160, 25, "BACK", fs_eng::FontManager::SIZE_3, fs_game_menus::kMenuIdMain );
         for ( size_t i = 0; i < combatButtons_.size( ); ++i )
         {
-            combatButtons_[i] = addOption( 325, 85 + int( i ) * 35, 304, 25, "", fs_eng::FontManager::SIZE_2 );
+            combatButtons_[i] = addOption( 325, 68 + int( i ) * 27, 304, 25, "", fs_eng::FontManager::SIZE_2 );
         }
         refreshLabels( );
     }
@@ -139,19 +139,19 @@ public:
 
 private:
 
-    std::array<int, 6> combatButtons_{};
+    std::array<int, 8> combatButtons_{};
 
     // Read the settings in their display order.
-    std::array<bool, 6> combatValues( ) const
+    std::array<bool, 8> combatValues( ) const
     {
         return {g_Ctx.experimentalIPA( ), g_Ctx.experimentalChest( ), g_Ctx.friendlyFire( ),
-                g_Ctx.flyingBullets( ), g_Ctx.aimCursor( ), g_Ctx.cooldownRing( )};
+                g_Ctx.flyingBullets( ), g_Ctx.aimCursor( ), g_Ctx.cooldownRing( ), g_Ctx.weatherEnabled( ), g_Ctx.foregroundCutout( )};
     }
 
     // Show persisted values instead of uncommitted selections.
     void refreshLabels( )
     {
-        static constexpr const char* labels[]{"IPA MODEL","CHEST MODEL","FRIENDLY FIRE","FLYING BULLETS","AIM CURSOR","COOLDOWN RING"};
+        static constexpr const char* labels[]{"IPA MODEL","CHEST MODEL","FRIENDLY FIRE","FLYING BULLETS","AIM CURSOR","COOLDOWN RING","WEATHER","REVEAL AGENTS"};
         const auto values = combatValues( );
         for ( size_t i = 0; i < values.size( ); ++i )
         {

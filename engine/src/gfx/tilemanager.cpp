@@ -22,10 +22,14 @@
  */
 
 #include "fs-engine/gfx/tilemanager.h"
+#include "fs-engine/gfx/emissive.h"
+#include <optional>
 
 #include <stdio.h>
 #include <assert.h>
 #include <format>
+#include <fstream>
+#include "fs-engine/gfx/scenelighting.h"
 
 #include "fs-utils/log/log.h"
 #include "fs-utils/io/file.h"
@@ -120,19 +124,20 @@ void TileManager::loadTile(int id, const uint8_t * tilesData, uint8 *typesData, 
     bool notAlpha = false;
     for (int h = 0; h < Tile::kTileHeight; h++) {
         for (int w = 0; w < Tile::kTileWidth; w++) {
-            if (tilePixels[h * Tile::kTileHeight + w] != kTileColorKeyIndex) {
+            if ( tilePixels[h * Tile::kTileWidth + w] != kTileColorKeyIndex )
+            {
                 notAlpha = true;
                 break;
             }
         }
     }
 
-    delete [] tilePixels;
-
     Point2D textureLoc {
         (id % kNumOfTilesPerRow) * Tile::kTileWidth,
         (id / kNumOfTilesPerCol) * Tile::kTileHeight};
     tiles_[id] = new Tile(id, notAlpha, toTileType(typesData[id]), textureLoc);
+    tiles_[id]->setOpaquePixels( tilePixels );
+    delete[] tilePixels;
 }
 
 /*!
@@ -241,7 +246,9 @@ bool TileManager::loadTiles()
 
     // first reads tile types
     typesData = fs_utl::File::loadOriginalFile("col01.dat", size);
-    if (!typesData) {
+    if ( !typesData || size < static_cast<size_t>( kNumOfTiles ) )
+    {
+        delete[] typesData;
         throw InitializationFailedException("Could not read file col01.dat");
     }
 
@@ -249,8 +256,29 @@ bool TileManager::loadTiles()
     uint8 *tilesData = fs_utl::File::loadOriginalFile("hblk01.dat", size);
 
     if (!tilesData) {
-        throw InitializationFailedException("Failed to load tiles data in file hblk01.dat");
         delete[] typesData;
+        throw InitializationFailedException("Failed to load tiles data in file hblk01.dat");
+    }
+
+    bool valid = size >= static_cast<size_t>( kTileHeaderLength );
+    if ( valid )
+    {
+        for ( int i = 0; i < kNumOfTiles * kSubTilePerTile; ++i )
+        {
+            const size_t offset = fs_utl::READ_LE_UINT32( tilesData + i * 4 );
+            if ( offset >= static_cast<size_t>( kTileHeaderLength ) &&
+                 (offset > size || Tile::kSubTileHeight * kSubTileRowLength > size - offset) )
+            {
+                valid = false;
+                break;
+            }
+        }
+    }
+    if ( !valid )
+    {
+        delete[] typesData;
+        delete[] tilesData;
+        throw InitializationFailedException( "Invalid tile offsets in hblk01.dat" );
     }
 
     // Loads all tiles and put pixels in a temporaty buffer
@@ -270,7 +298,47 @@ bool TileManager::loadTiles()
     delete[] tilesData;
     delete [] tilesPixels;
 
+    try
+    {
+        reloadShadowRules( );
+    }
+    catch ( const std::exception& error )
+    {
+        FSERR( Log::k_FLG_GFX, "TileShadows", "load", ("%s", error.what( )) );
+    }
+    try
+    {
+        EmissionRules::global( ).reload( std::filesystem::path( fs_utl::File::getFreesyndDataFullPath( "ref" ) ) );
+    }
+    catch ( const std::exception& error )
+    {
+        FSERR( Log::k_FLG_GFX, "Emissive", "load", ("%s", error.what( )) );
+    }
     return res;
+}
+
+// Reload the tile geometry overrides and advance their revision.
+void TileManager::reloadShadowRules( )
+{
+    TileShadowRules next;
+    const auto directory = std::filesystem::path( fs_utl::File::getFreesyndDataFullPath( "ref" ) );
+    for ( const auto* name : { "tile-shadows.defaults.conf", "tile-shadows.conf" } )
+    {
+        const auto path = directory / name;
+        if ( !std::filesystem::exists( path ) )
+        {
+            continue;
+        }
+        std::ifstream input( path );
+        if ( !input )
+        {
+            throw std::runtime_error( "Cannot open " + path.string( ) );
+        }
+        next.read( input );
+    }
+    shadowRules_ = next;
+    ++shadowRevision_;
+
 }
 
 
@@ -286,9 +354,10 @@ bool TileManager::setPalette(int paletteId) {
 
     LOG(Log::k_FLG_GFX, "TileManager", "setPalette", ("Setting palette : %s", fname.c_str()))
     size_t size;
-    uint8_t *paletteData = fs_utl::File::loadOriginalFile(fname, size);
+    std::unique_ptr<uint8_t[]> paletteData( fs_utl::File::loadOriginalFile( fname, size ) );
 
-    if (!paletteData) {
+    if ( !paletteData || size < fs_eng::kPaletteMaxColor * 3 || !tilesTexture_ )
+    {
         FSERR(Log::k_FLG_GFX, "TileManager", "setPalette", ("Could not read file %s", fname.c_str()))
         return false;
     }
@@ -328,6 +397,16 @@ Tile * TileManager::getTile(uint8 tileNum) {
  * @return 
  */
 bool TileManager::drawTile(const Tile *tile, int x, int y) {
+    std::optional<EmissionDrawScope> emission;
+    if ( auto* frame = EmissionFrame::active )
+    {
+        const auto* rule = EmissionRules::global( ).find( "tile", tile->id( ) );
+        emission.emplace( frame->sceneryLights ? rule : nullptr, x, y, uint32_t( tile->id( ) ) );
+        if ( rule && rule->replacement >= 0 && frame->baked && frame->local )
+        {
+            tile = tiles_[rule->replacement];
+        }
+    }
     tilesTexture_->render(tile->textureLocation(), {x, y}, Tile::kTileWidth, Tile::kTileHeight);
 
     return true;

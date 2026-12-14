@@ -35,7 +35,20 @@
 typedef signed char int8;
 typedef unsigned char uint8;
 
+#include <utility>
+#include <stdexcept>
+
 namespace fs_utl {
+// Check the range before converting to the narrower type.
+template <class To, class From> To checkedNarrow( From value )
+{
+    if ( !std::in_range<To>( value ) )
+    {
+        throw std::out_of_range( "Integer conversion out of range" );
+    }
+    return static_cast<To>( value );
+}
+
 
     //! This type is used for characters in Code Page 437
     typedef unsigned char cp437char_t;

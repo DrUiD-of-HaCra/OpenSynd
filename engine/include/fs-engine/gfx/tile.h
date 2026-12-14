@@ -24,6 +24,10 @@
 #ifndef ENGINE_GFX_TILE_H
 #define ENGINE_GFX_TILE_H
 
+#include <vector>
+#include <array>
+#include <cstdint>
+
 #include "fs-utils/common.h"
 #include "fs-engine/enginecommon.h"
 
@@ -75,6 +79,21 @@ public:
     int id() const { return id_; }
     //! Returns the tile type
     EType type() const { return type_; }
+
+    // Return the diagnostic name for this tile type.
+    const char* typeName( ) const;
+
+    //! Loader pixels are bottom-up; hit tests use top-left screen coordinates.
+    void setOpaquePixels( const uint8_t* pixels );
+
+    // Test whether the tile covers this texel.
+    bool opaqueAt( int x, int y ) const;
+
+    // Return the coverage mask for one tile row.
+    uint64_t opaqueRow( int y ) const
+    {
+        return y >= 0 && y < 48 ? opaqueRows_[y] : 0;
+    }
     //! Returns the position in the tileset texture
     Point2D textureLocation() const { return textureLocation_; }
 
@@ -91,7 +110,10 @@ public:
     uint8 getWalkData();
 
     //! Return true if there is at least one pixel to draw because it's not transparent
-    inline bool notTransparent() { return notAlpha_; }
+    inline bool notTransparent( ) const
+    {
+        return notAlpha_;
+    }
 
 protected:
     /*! Each tile has a unique id.*/
@@ -100,6 +122,8 @@ protected:
     bool notAlpha_;
     /*! The tile type. */
     EType type_;
+    std::vector<bool> opaquePixels_;
+    std::array<uint64_t, 48> opaqueRows_{ };
     //! Position of tile in the tileset texture
     Point2D textureLocation_;
 };

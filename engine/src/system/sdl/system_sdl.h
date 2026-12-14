@@ -25,6 +25,9 @@
 #define SYSTEM_SDL_H
 
 #include <SDL.h>
+#include "fs-utils/parallel_rows.h"
+#include "fs-engine/gfx/environmentpalette.h"
+#include "fs-engine/gfx/weatherpalettes.h"
 
 #include "fs-engine/system/system.h"
 #include "fs-engine/io/keys.h"
@@ -60,6 +63,35 @@ public:
     // Apply display preferences to the existing SDL window.
     bool beginMapView( int width, int height ) override;
     void endMapView( double zoom ) override;
+    // Prepare the per-pixel lighting buffers for the frame.
+    bool beginFlatLighting( ) override;
+
+    // Sample the environmental lighting for a map pixel.
+    fs_utl::EnvironmentView sampleEnvironment( ) override;
+
+    // Supply the camera origin for map rendering.
+    void setMapOrigin( Point2D origin ) override
+    {
+        lightMapOrigin_ = origin;
+    }
+
+    // Set the campaign time used by the lighting pass.
+    void setCampaignHour( double hour ) override
+    {
+        campaignHour_ = hour;
+    }
+
+    // Supply the simulation time used by visual effects.
+    void setPresentationTime( double time, double exposure ) override
+    {
+        sceneTime_ = time;
+        presentationExposure_ = exposure;
+    }
+
+    // Apply the lighting accumulated for this frame.
+    bool endFlatLighting( const Palette&, const std::vector<FlatLight>&, int, int, FlatShadowStats* = nullptr,
+                          const std::vector<FlatLightReceiver>* = nullptr ) override;
+
     bool applyDisplaySettings( bool fullscreen, int windowScale, bool freeScaling,
                                int windowWidth, int windowHeight ) override;
 
@@ -159,8 +191,40 @@ protected:
     //! The renderer is necessary to manipulate SDL_Texture and use graphic acceleration
     SDL_Renderer *pRenderer_;
     SDL_Texture* mapTarget_ = nullptr;
-    int mapWidth_ = 0;
-    int mapHeight_ = 0;
+    int mapWidth_ = 640;
+    int mapHeight_ = 400;
+    int lightWidth_ = 0;
+    int lightHeight_ = 0;
+    double mapZoom_ = 1;
+    SDL_Texture* lightTarget_ = nullptr;
+    fs_utl::ParallelRows colorRows_;
+    SDL_Texture* lightOutput_ = nullptr;
+    SDL_Texture* lightPreviousTarget_ = nullptr;
+    std::vector<uint32_t> lightPixels_;
+    std::vector<uint32_t> lightSourcePixels_;
+    int lightSourceWidth_ = 0;
+    int lightSourceHeight_ = 0;
+    LightViewport lightSampling_;
+    Point2D lightMapOrigin_{ };
+    std::vector<float> lightLevels_;
+    fs_utl::EnvironmentState environmentState_;
+    std::vector<uint32_t> emissionGlow_;
+    EnvironmentPalette environmentPalette_;
+    WeatherPaletteBank weatherPalettes_;
+    WeatherPaletteLighting weatherPaletteLighting_;
+    std::array<std::array<uint8_t, 33>, 256> lightShadeIndices_{ };
+    double campaignHour_ = -1;
+    double sceneTime_ = 0;
+    double presentationExposure_ = 1.0 / 30;
+    FlatLightKernel lightKernel_;
+    FlatShadowKernel shadowKernel_;
+    Palette lightPalette_{ };
+    bool lightPaletteValid_ = false;
+    int lightTint_ = -2;
+    std::array<uint8_t, 32768> lightNearest_{ };
+    std::unordered_map<uint32_t, uint8_t> lightRgb_;
+    std::array<std::array<uint32_t, 33>, 256> lightShades_{ };
+
     SDL_Rect viewportBeforeClip_{};
     bool viewportActive_;
     int windowScale_ = 1;

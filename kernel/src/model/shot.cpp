@@ -682,7 +682,7 @@ void BulletShot::drawTrace([[maybe_unused]] Mission *mission) {
 
 void BulletShot::inflictDamage(Mission *mission) {
     lifeOver_ = true;
-    trace_->finishBulletTrace(); // Brief terminal streak also makes close shots readable.
+    trace_->finishProjectileLight( ); // Brief terminal streak also makes close shots readable.
     if (!drawImpact_) return;
     const auto animation = pShootableHit_ ? objectImpact_ : groundImpact_;
     if (animation != SFXObject::sfxt_Unknown) {
@@ -759,6 +759,7 @@ FlamerShot::FlamerShot(Mission *pMission, const DamageToInflict &dmg) :
 
     // that we keep in memory to update its position
     pFlame_ = sfx.get();
+    pFlame_->setProjectileLight( true );
 
     // Then store it in mission
     pMission->addSfxObject(std::move(sfx));
@@ -778,7 +779,7 @@ void FlamerShot::inflictDamage(Mission *pMission) {
     // target was hit (or shot reached an end)  so we
     // can get rid of sfxobject
     // it will be destroyed by the GameplayMenu loop
-    pFlame_->forceEndofLife();
+    pFlame_->finishProjectileLight( );
     pFlame_ = nullptr;
     if (pShootableHit_ != NULL) {
         pShootableHit_->handleHit(dmg_);

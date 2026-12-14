@@ -22,6 +22,8 @@
  */
 
 #include "fs-engine/gfx/animationmanager.h"
+#include "fs-engine/gfx/emissive.h"
+#include <optional>
 
 #include "fs-utils/io/file.h"
 #include "fs-utils/log/log.h"
@@ -123,6 +125,12 @@ void AnimationManager::drawSprite(int spriteId, const Point2D &screenPos) {
  */
 bool AnimationManager::drawFrame(uint16_t animId, int frameId, const Point2D &screenPos)
 {
+    std::optional<EmissionDrawScope> emission;
+    if ( EmissionFrame::active )
+    {
+        emission.emplace( EmissionRules::global( ).find( "anim", animId ), screenPos.x, screenPos.y, animId,
+                          false );
+    }
     assert(animId < firstFramePerAnim_.size());
 
     GameSpriteFrame *f = &frames_[firstFramePerAnim_[animId]];

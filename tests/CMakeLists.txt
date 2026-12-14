@@ -31,3 +31,29 @@ if ( WIN32 )
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AUDIO_TEST_DLLS} "$<TARGET_FILE_DIR:${test_target}>" VERBATIM )
     endforeach ( )
 endif ( )
+
+add_executable( emissive_test emissive_test.cpp )
+target_link_libraries( emissive_test PRIVATE Freesynd::Engine Freesynd::Engine::Sdl Freesynd::Utils )
+if ( WIN32 )
+    add_custom_command(
+        TARGET emissive_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AUDIO_TEST_DLLS}
+        "$<TARGET_FILE_DIR:emissive_test>"
+        VERBATIM
+    )
+endif ( )
+add_test( NAME emissive_regression COMMAND emissive_test )
+add_executable( environment_test environment_test.cpp weather_palette_test.cpp )
+target_include_directories( environment_test PRIVATE ../game )
+target_link_libraries( environment_test PRIVATE Freesynd::Engine Freesynd::Engine::Sdl Freesynd::Utils )
+if ( WIN32 )
+    add_custom_command(
+        TARGET environment_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${AUDIO_TEST_DLLS}
+        "$<TARGET_FILE_DIR:environment_test>"
+        VERBATIM
+    )
+endif ( )
+add_test( NAME environment_regression COMMAND environment_test )
+
+set_tests_properties( emissive_regression environment_regression PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy" )

@@ -22,6 +22,7 @@
 #define ENGINE_FSTEXTURE_SDL_H
 
 #include <SDL.h>
+#include <vector>
 
 #include "fs-engine/gfx/fstexture.h"
 #include <vector>
@@ -71,6 +72,17 @@ public:
     void setColorModulation( fs_eng::FSColor color ) override;
 
 private:
+
+
+    // Draw the texture with foreground cutouts applied.
+    bool renderForeground( Point2D src, Point2D dst, int width, int height, int ratio, bool flipped );
+    SDL_Texture* foregroundTexture_ = nullptr;
+    int foregroundWidth_ = 0;
+    int foregroundHeight_ = 0;
+    std::vector<Uint32> foregroundPixels_;
+
+    // Mark the texture's opaque pixels with the current light receiver.
+    void stampObjectReceiver( Point2D src, Point2D dst, int width, int height, int ratio, bool flipped );
     //! Deallocates surface
     void freeSurface();
 

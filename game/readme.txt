@@ -1,4 +1,4 @@
-OpenSynd V0.9.3
+OpenSynd V0.9.4
 ==============
 
 ABOUT
@@ -30,10 +30,18 @@ greatest games of all time.
 CURRENT STAGE
 -------------
 
-OpenSynd 0.9.3 is the Stage 5 Windows x64 pre-release. I started work on OpenSynd
+OpenSynd 0.9.4 is the local Stage 6 Windows x64 review build. I started work on OpenSynd
 in September and am sharing that work in stages.
 
-Mission and equipment changes
+Stage 6 lighting and weather
+
+- The campaign clock drives dawn, daylight, dusk and night. Agent lights fade in from 18:00 to 20:00. Their range follows perception. Roofs, walls and stairs affect the grid shadows and the shading of tile faces.
+- Lamps, windows and signs can emit light. Fire flickers, and bullets, laser bolts and Flamer shots briefly illuminate nearby surfaces. The pistol retains its quarter-tile trail.
+- The 50 base-game regions select mission weather using climate and season. The renderer grades the original game palettes and draws rain, snow or fog according to the profile. WEATHER in Settings controls these effects independently of the clock.
+- REVEAL AGENTS opens a dithered area in intervening scenery around squad members on foot. The squad panel and minimap keep their original colours.
+- In a mission, T cycles through noon, dusk (19:00), midnight and campaign time. W cycles through clear, rain and regional weather when WEATHER is on. Both are visual previews. Weather transitions advance while the mission is running. Starting a mission restores the campaign clock and regional selection.
+
+Stage 5 mission and equipment changes
 
 - Read all eight objective records and check scenario links. Imported scripts
   can order a passenger to leave a vehicle, test a rectangular trigger or end
@@ -115,6 +123,7 @@ CONTROLS
 Mission camera and time
 
 - Mouse wheel over the map: Zoom around the pointer in seven steps from 0.5× to 2×. The squad panel and minimap keep their size.
+- T / W: Preview noon, dusk, midnight or campaign time / preview clear, rain or regional weather.
 - Home / F: Reset zoom to 1× / center the camera on the selected agents. Both work during a pause.
 - Arrow keys / pointer at the screen edge: Pan the map. Edge scrolling also works while paused.
 - Space / P: Pause or resume. Space keeps the street visible. P displays the pause panel. After mission success or failure, Space continues to the results.
@@ -175,6 +184,8 @@ and the source headers.
 
 DOWNLOAD AND RUN ON WINDOWS
 ---------------------------
+
+The current public release is 0.9.3. To review 0.9.4, use the local Stage 6 ZIP.
 
 - Download OpenSynd-0.9.3-Windows-x64.zip from the
   0.9.3 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.3.

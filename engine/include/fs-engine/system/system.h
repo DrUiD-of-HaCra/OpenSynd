@@ -28,6 +28,8 @@
 #include <memory>
 
 #include "fs-utils/common.h"
+#include "fs-utils/environment.h"
+#include "fs-engine/gfx/flatlight.h"
 #include "fs-utils/misc/singleton.h"
 #include "fs-engine/enginecommon.h"
 #include "fs-engine/io/keys.h"
@@ -116,6 +118,40 @@ public:
     // Composite the map while keeping the HUD at native resolution.
     virtual void endMapView( double ) { }
 
+    // Prepare the per-pixel lighting buffers for the frame.
+    virtual bool beginFlatLighting( )
+    {
+        return false;
+    }
+
+    // Sample the environmental lighting for a map pixel.
+    virtual fs_utl::EnvironmentView sampleEnvironment( )
+    {
+        return { };
+    }
+
+    // Supply the camera origin for map rendering.
+    virtual void setMapOrigin( Point2D )
+    {
+    }
+
+    // Set the campaign time used by the lighting pass.
+    virtual void setCampaignHour( double )
+    {
+    }
+
+    // Supply the simulation time used by visual effects.
+    virtual void setPresentationTime( double, double )
+    {
+    }
+
+    // Apply the lighting accumulated for this frame.
+    virtual bool endFlatLighting( const Palette&, const std::vector<FlatLight>&, int, int,
+                                  FlatShadowStats* = nullptr,
+                                  const std::vector<FlatLightReceiver>* = nullptr )
+    {
+        return false;
+    }
     virtual bool clearScreen() = 0;
     virtual void updateScreen() = 0;
     // Set the render target to be the default one

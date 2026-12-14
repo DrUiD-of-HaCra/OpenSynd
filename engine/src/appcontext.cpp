@@ -65,7 +65,7 @@ void AppContext::setBulletProfile( int weaponType, BulletProfile profile )
 void AppContext::updateCombatOption( CombatOption option, bool enabled )
 {
     static constexpr const char* keys[]{ "experimental_ipa", "experimental_chest", "friendly_fire",
-                                        "flying_bullets", "aim_cursor", "cooldown_ring" };
+                                        "flying_bullets", "aim_cursor", "cooldown_ring", "weather", "foreground_cutout" };
     const auto index = static_cast<size_t>( option );
     if ( index >= combatOptions_.size( ) )
     {
@@ -185,6 +185,8 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
     setExperimentalIPA( userConf.read( "experimental_ipa", true ) );
     setExperimentalChest( userConf.read( "experimental_chest", true ) );
     setFriendlyFire( userConf.read( "friendly_fire", false ) );
+    combatOptions_[6] = userConf.read( "weather", true );
+    combatOptions_[7] = userConf.read( "foreground_cutout", true );
     setFlyingBullets( userConf.read( "flying_bullets", true ) );
     setAimCursor( userConf.read( "aim_cursor", true ) );
     setCooldownRing( userConf.read( "cooldown_ring", true ) );

@@ -28,6 +28,8 @@
 #include "fs-utils/log/log.h"
 #include "fs-engine/gfx/animationmanager.h"
 #include "fs-engine/system/system.h"
+#include "fs-engine/gfx/emissive.h"
+#include <optional>
 
 namespace fs_knl {
 uint16_t SFXObject::sfxIdCnt = 0;
@@ -91,27 +93,101 @@ SFXObject::SFXObject(Map *pMap, SfxType type, bool drawable, uint32_t addShow) :
     }
 }
 
-void SFXObject::draw(const Point2D &screenPos) {
-    if (type_ == sfxt_BulletTrace) {
-        if (bulletIntensity_ == 0 || sfx_life_over_) return;
-        const auto head = addOffs(screenPos);
-        const auto color = [this](int r, int g, int b) {
-            return fs_eng::FSColor{static_cast<uint8_t>(r * bulletIntensity_ / 100),
-                static_cast<uint8_t>(g * bulletIntensity_ / 100),
-                static_cast<uint8_t>(b * bulletIntensity_ / 100), 255};
-        };
-        g_System.drawLine(head.add(bulletTail_.x, bulletTail_.y), head,
-            laserTrace_ ? color(255,64,48) : color(255,209,96));
-        g_System.drawPoint(head, laserTrace_ ? color(255,220,200) : color(255,250,220));
+// Calculate the light intensity during flight or impact fade.
+double SFXObject::bulletLightStrength( ) const
+{
+    if ( sfx_life_over_ || bulletIntensity_ <= 0 )
+    {
+        return 0;
+    }
+    if ( !bulletFinished_ )
+    {
+        return 1;
+    }
+    if ( !bulletFadeMs_ )
+    {
+        return 0;
+    }
+    const double remaining = double( bulletFadeLeft_ ) / bulletFadeMs_;
+    return remaining * remaining *
+           (3 - 2 * remaining); // Smooth start and end, no discontinuity at contact.
+}
+
+// Add the projectile's current light to the render frame.
+void SFXObject::collectBulletLight( ) const
+{
+    auto* frame = fs_eng::EmissionFrame::active;
+    const float strength = float( bulletLightStrength( ) );
+    if ( (type_ != sfxt_BulletTrace && !projectileLight_) || strength <= 0 || !frame || !frame->local )
+    {
         return;
+    }
+    frame->sources.push_back( { pos_.tx + pos_.ox / 256.0f, pos_.ty + pos_.oy / 256.0f,
+                                pos_.tz + pos_.oz / 128.0f, 1.5f,
+                                0.65f * bulletIntensity_ / 100.0f * strength } );
+}
+
+void SFXObject::draw(const Point2D &screenPos) {
+    if ( sfx_life_over_ || !isDrawable( ) )
+    {
+        return;
+    }
+    if ( projectileLight_ )
+    {
+        collectBulletLight( );
+        if ( bulletFinished_ )
+        {
+            return;
+        }
+    }
+    if ( !projectileLight_ &&
+         (type_ == sfxt_LargeFire || type_ == sfxt_ExplosionFire || type_ == sfxt_FlamerFire) )
+    {
+        fs_eng::collectFireLight( pos_.tx + pos_.ox / 256.0, pos_.ty + pos_.oy / 256.0,
+                                  pos_.tz + pos_.oz / 128.0 + 0.4, id( ),
+                                  type_ == sfxt_LargeFire    ? 2.5
+                                  : type_ == sfxt_FlamerFire ? 2.0
+                                                             : 1.5,
+                                  type_ == sfxt_FlamerFire ? 1.0 : 0.9 );
+    }
+    if ( type_ == sfxt_BulletTrace )
+    {
+        if ( bulletIntensity_ == 0 || sfx_life_over_ )
+        {
+            return;
+        }
+        collectBulletLight( );
+        if ( !bulletTraceVisible( ) )
+        {
+            return;
+        } // Retain only the fading light after the 40 ms streak.
+        fs_eng::EmissivePrimitiveScope emissive;
+        const auto head = addOffs( screenPos );
+        const auto color = [this]( int r, int g, int b )
+        {
+            return fs_eng::FSColor{ static_cast<uint8_t>( r * bulletIntensity_ / 100 ),
+                                    static_cast<uint8_t>( g * bulletIntensity_ / 100 ),
+                                    static_cast<uint8_t>( b * bulletIntensity_ / 100 ), 255 };
+        };
+        g_System.drawLine( head.add( bulletTail_.x, bulletTail_.y ), head,
+                           laserTrace_ ? color( 255, 64, 48 ) : color( 255, 209, 96 ) );
+        g_System.drawPoint( head, laserTrace_ ? color( 255, 220, 200 ) : color( 255, 250, 220 ) );
+        return;
+    }
+    std::optional<fs_eng::EmissionSpriteLightScope> spriteLight;
+    if ( projectileLight_ )
+    {
+        spriteLight.emplace( false );
     }
     animationPlayer_->draw(addOffs(screenPos), 0);
 }
 
 void SFXObject::doUpdateState(uint32_t elapsed) {
-    if (type_ == sfxt_BulletTrace && bulletFinished_) {
-        elapsed_left_ = elapsed>=elapsed_left_ ? 0 : elapsed_left_-elapsed;
-        sfx_life_over_ = elapsed_left_==0;
+    if ( (type_ == sfxt_BulletTrace || projectileLight_) && bulletFinished_ )
+    {
+        elapsed_left_ = elapsed >= elapsed_left_ ? 0 : elapsed_left_ - elapsed;
+        bulletFadeLeft_ = elapsed >= bulletFadeLeft_ ? 0 : bulletFadeLeft_ - elapsed;
+        sfx_life_over_ = elapsed_left_ == 0 && bulletFadeLeft_ == 0;
     }
     if (type_ == SFXObject::sfxt_ExplosionBall) {
         int z = pos_.tz * 128 + pos_.oz;

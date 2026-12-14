@@ -148,6 +148,7 @@ Mission *MissionManager::loadMission(int missionId, int paletteId)
         pMission_ = create_mission(level_data);
 
         if (pMission_) {
+            pMission_->sourceMissionId = missionId;
             if (pMission_->setSurfaces()) {
                 if (mapManager_.loadPalette(paletteId)) {
                     return pMission_;

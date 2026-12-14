@@ -48,6 +48,7 @@ Map::~Map()
 
 bool Map::loadMap(uint8_t * mapData)
 {
+    ++geometryRevision_;
     LOG(Log::k_FLG_GFX, "Map", "loadMap", ("Loading Map %d.", id_));
     max_x_ = fs_utl::READ_LE_UINT32(mapData + 0);
     max_y_ = fs_utl::READ_LE_UINT32(mapData + 4);
@@ -242,6 +243,7 @@ int Map::tileAt(int x, int y, int z)
 
 void Map::patchMap(int x, int y, int z, uint8_t tileNum)
 {
+    ++geometryRevision_;
     assert((x >= 0 && x < max_x_)
         && (y >= 0 && y < max_y_)
         && (z >= 0 && z < max_z_));

@@ -22,6 +22,8 @@
  */
 
 #include "fs-engine/gfx/spritemanager.h"
+#include "fs-engine/gfx/emissive.h"
+#include <optional>
 
 #include <cassert>
 #include <list>
@@ -142,8 +144,8 @@ bool SpriteManager::loadSprites(const uint8_t * tabData, const uint8_t * spriteD
     // Then init texture with the buffer
     spritesetTexture_ = g_System.createTexture();
     bool res = spritesetTexture_->create8bitsSurfaceFromData(spriteBuffer, 
-                                            textureWidth_, 
-                                            textureWidth_,
+                                            fs_utl::checkedNarrow<int>( textureWidth_ ),
+        fs_utl::checkedNarrow<int>( textureWidth_ ),
                                             255);
 
     if (res) {
@@ -215,7 +217,8 @@ Sprite SpriteManager::readSpriteDataAndCopyToBuffer(const uint8_t *spritesData, 
         spriteStack.push(insert);
     }
 
-    sprite.copyToBuffer(spritePixels, spriteBuffer, textureWidth_, textureWidth_);
+    sprite.copyToBuffer( spritePixels, spriteBuffer, fs_utl::checkedNarrow<int>( textureWidth_ ),
+                         fs_utl::checkedNarrow<int>( textureWidth_ ) );
 
     delete[] spritePixels;
 
@@ -301,6 +304,14 @@ bool SpriteManager::drawSprite(int spriteNum, int x, int y, bool flipped, bool x
     Sprite *pSprite = sprite(spriteNum);
     int ratio = x2 ? 2 : 1;
     if (pSprite) {
+        std::optional<EmissionDrawScope> emission;
+        if ( EmissionFrame::active )
+        {
+            if ( auto* rule = EmissionRules::global( ).find( "sprite", spriteNum ) )
+            {
+                emission.emplace( rule, x, y, spriteNum );
+            }
+        }
         spritesetTexture_->renderExtended(pSprite->textureLocation(), {x, y}, pSprite->width(), pSprite->height(), ratio, flipped);
     }
 
