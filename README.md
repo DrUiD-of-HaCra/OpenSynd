@@ -4,6 +4,13 @@
 
 [About](#about) · [Original game data](#original-game-data) · [Build and run](#build-and-run-on-windows) · [Credits](#license-and-credits)
 
+<p align="center">
+  <a href="https://druid-of-hacra.github.io/devlog/the-same-street-after-dark/">
+    <img src="https://druid-of-hacra.github.io/assets/images/stage6/midnight-streetlamp.gif" alt="Rain falls by a glowing streetlamp in the Midwest as two shots cross the road at midnight.">
+  </a><br>
+  <em>Midwest, 00:00 · 1.5× zoom · Real-time playback, pistol speed set to 8 tiles/s for this demonstration.</em>
+</p>
+
 ## Contents
 
 - [About](#about)
