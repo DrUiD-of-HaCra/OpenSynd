@@ -43,7 +43,7 @@ greatest games of all time.
 
 ## Current stage
 
-OpenSynd 0.9.4 is the local Stage 6 Windows x64 review build. I started work on OpenSynd
+OpenSynd 0.9.4 is the Stage 6 Windows x64 pre-release. I started work on OpenSynd
 in September and am sharing that work in stages.
 
 ### Stage 6 lighting and weather
@@ -53,6 +53,8 @@ in September and am sharing that work in stages.
 - The 50 base-game regions select mission weather using climate and season. The renderer grades the original game palettes and draws rain, snow or fog according to the profile. WEATHER in Settings controls these effects independently of the clock.
 - REVEAL AGENTS opens a dithered area in intervening scenery around squad members on foot. The squad panel and minimap keep their original colours.
 - In a mission, T cycles through noon, dusk (19:00), midnight and campaign time. W cycles through clear, rain and regional weather when WEATHER is on. Both are visual previews. Weather transitions advance while the mission is running. Starting a mission restores the campaign clock and regional selection.
+
+[Watch daylight fade in Far East and see the rain at midnight](https://druid-of-hacra.github.io/devlog/the-same-street-after-dark/).
 
 ### Stage 5 mission and equipment changes
 
@@ -201,11 +203,9 @@ and the source headers.
 
 ## Download and run on Windows
 
-The current public release is 0.9.3. To review 0.9.4, use the local Stage 6 ZIP.
-
-- Download **OpenSynd-0.9.3-Windows-x64.zip** from the
-  [0.9.3 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.3).
-- Extract the whole ZIP to a writable folder, for example `C:\Games\OpenSynd-0.9.3`.
+- Download **OpenSynd-0.9.4-Windows-x64.zip** from the
+  [0.9.4 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.4).
+- Extract the whole ZIP to a writable folder, for example `C:\Games\OpenSynd-0.9.4`.
 - Requires Windows 10/11 x64 and the latest
   [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
 - Edit `freesynd.ini` in the extracted folder. Set `data_dir` to the full path of
