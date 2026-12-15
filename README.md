@@ -55,6 +55,13 @@ in September and am sharing that work in stages.
 
 ### Stage 6 lighting and weather
 
+<p align="center">
+  <a href="https://druid-of-hacra.github.io/devlog/the-same-street-after-dark/">
+    <img src="https://druid-of-hacra.github.io/assets/media/stage6/day-to-night.gif" alt="The same paused scene in Far East at noon, dusk and midnight.">
+  </a><br>
+  <em>0.9.4 · Far East at noon, 19:00 and midnight.</em>
+</p>
+
 - The campaign clock drives dawn, daylight, dusk and night. Agent lights fade in from 18:00 to 20:00. Their range follows perception. Roofs, walls and stairs affect the grid shadows and the shading of tile faces.
 - Lamps, windows and signs can emit light. Fire flickers, and bullets, laser bolts and Flamer shots briefly illuminate nearby surfaces. The pistol retains its quarter-tile trail.
 - The 50 base-game regions select mission weather using climate and season. The renderer grades the original game palettes and draws rain, snow or fog according to the profile. WEATHER in Settings controls these effects independently of the clock.
@@ -64,6 +71,13 @@ in September and am sharing that work in stages.
 [Watch daylight fade in Far East and see the rain at midnight](https://druid-of-hacra.github.io/devlog/the-same-street-after-dark/).
 
 ### Stage 5 mission and equipment changes
+
+<p align="center">
+  <a href="https://druid-of-hacra.github.io/devlog/when-a-shot-lands/">
+    <img src="https://druid-of-hacra.github.io/assets/media/stage5/pistol-trail.gif" alt="A pistol round crosses the walkway in Far East.">
+  </a><br>
+  <em>0.9.3 · Pistol demonstration at 8 tiles/s with a one-tile trail.</em>
+</p>
 
 - Read all eight objective records and check scenario links. Imported scripts
   can order a passenger to leave a vehicle, test a rectangular trigger or end
@@ -102,6 +116,13 @@ in September and am sharing that work in stages.
 
 ### Stage 4 camera and squad controls
 
+<p align="center">
+  <a href="https://druid-of-hacra.github.io/devlog/camera-and-squad-controls/">
+    <img src="https://druid-of-hacra.github.io/assets/media/stage4/camera.gif" alt="The same Far East street at several zoom levels.">
+  </a><br>
+  <em>0.9.2 · Zooming in and out on the Far East walkway.</em>
+</p>
+
 - Use the mouse wheel over the map to zoom from 0.5x to 2x around the pointer.
   Home returns to 1x. The squad panel and minimap keep their size.
 - Press F to center the view on the selected agents.
@@ -114,9 +135,14 @@ in September and am sharing that work in stages.
 
 [Watch both demonstrations in the devlog](https://druid-of-hacra.github.io/devlog/camera-and-squad-controls/).
 
-[![The same Far East street at several zoom levels](https://druid-of-hacra.github.io/assets/media/stage4/camera.gif)](https://druid-of-hacra.github.io/devlog/camera-and-squad-controls/)
+### Stage 3 campaign and settings
 
-Stage 3 changes included in this build:
+<p align="center">
+  <a href="https://druid-of-hacra.github.io/devlog/campaign-and-settings-preview/">
+    <img src="https://druid-of-hacra.github.io/assets/media/stage3/campaign.gif" alt="OpenSynd campaign menus, settings, world map, squad preparation and mission.">
+  </a><br>
+  <em>0.9.1 · Menu, settings and campaign screens from the first OpenSynd Windows release.</em>
+</p>
 
 1. **Main menu:** New Game and Continue Game provide direct campaign entry points.
 2. **Campaign checkpoints:** automatic saves before a mission and after its debriefing;
