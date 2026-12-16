@@ -488,6 +488,17 @@ void MapRenderer::listObjectsToDraw(const Point2D &viewport) {
     // sfx objects
     for (size_t i = 0; i < pMission_->numSfxObjects(); i++) {
         fs_knl::SFXObject *pSfx = pMission_->sfxObjects(i);
+        // The four number markers follow the four selection arrows in the mission.
+        // Car occupants already have a number in the seat grid.
+        const size_t firstNumber = fs_knl::Squad::kMaxSlot;
+        if ( i >= firstNumber && i < firstNumber + fs_knl::Squad::kMaxSlot )
+        {
+            auto* agent = pMission_->getSquad( )->member( i - firstNumber );
+            if ( agent && agent->inVehicle( ) && agent->inVehicle( )->isCar( ) )
+            {
+                continue;
+            }
+        }
         if (pSfx->isDrawable() && isObjectInsideDrawingArea(pSfx, viewport)) {
             addObjectToDraw(pSfx);
         }
