@@ -173,9 +173,12 @@ class SquadSelection {
     //! Follow Ped
     void followPed(fs_knl::PedInstance *pPed);
     //! Enter or leave the vehicle : do the same as leader
+    bool hijackVehicle(fs_knl::GenericCar *car);
     void enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addAction);
     //! Move selected agents to the given point
     void moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission = nullptr );
+    //! Allow drivers to snap a click even when it is not a pedestrian destination.
+    bool moveVehiclesTo(const fs_knl::TilePoint &mapPt, bool addAction, bool preciseDestination = false);
     //! Every selected armed agent shoot at location
     void shootAt(const fs_knl::WorldPoint &aimedLocW);
     //! Apply click/drag IPA to the selected group, or to an unselected clicked slot.

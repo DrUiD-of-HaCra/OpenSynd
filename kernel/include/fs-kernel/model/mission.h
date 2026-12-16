@@ -184,6 +184,8 @@ public:
 
     //! Adds an objective for the mission
     void addObjective(ObjectiveDesc *pObjective) { objectives_.push_back(pObjective); }
+    //! Includes future objectives: traffic must not block their scripted actors.
+    bool isObjectiveTarget(const MapObject *object) const;
     //! Check if objectives are completed or failed
     void checkObjectives();
     void objectiveMsg(std::string& msg);

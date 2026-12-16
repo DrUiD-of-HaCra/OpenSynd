@@ -1,6 +1,6 @@
 # OpenSynd
 
-**Version 0.9.4** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
+**Version 0.9.5** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
 
 [About](#about) · [Original game data](#original-game-data) · [Build and run](#build-and-run-on-windows) · [Credits](#license-and-credits)
 
@@ -50,8 +50,39 @@ greatest games of all time.
 
 ## Current stage
 
-OpenSynd 0.9.4 is the Stage 6 Windows x64 pre-release. I started work on OpenSynd
-in September and am sharing that work in stages.
+OpenSynd 0.9.5 is the local Stage 7 review build for Windows x64. I started
+work on OpenSynd in September and am sharing it in stages.
+
+### Stage 7 living city
+
+- A pedestrian can turn away from an armed agent without breaking into a run.
+  Nearby shots and impacts can send civilians running, even if the shooter
+  is down the street. Gangsters can pick up items along their route.
+- People remember bodies they have seen. Civilians flee, gangsters pause
+  to look and police investigate the surrounding area.
+- An enemy agent can pursue a distant attacker or look for better equipment
+  after a fight. A new threat interrupts the search.
+- Cars accelerate, brake for bends and follow lanes. A click off the road
+  sends the driver to a reachable street. Ordinary traffic waits for
+  pedestrians, other cars and traffic lights. Some mission targets can
+  ignore lights and pedestrians. Impacts can knock people back.
+- Cars have four seats. A nearby agent with a clear view can see who is
+  inside. Eyes upgrades extend the inspection range. The top left square
+  shows the driver. White means civilian, grey gangster, blue police and
+  red enemy agent. Numbers identify your squad members.
+- Joining a car as a passenger leaves the driver in control. Taking the
+  wheel is a separate order. Mission targets and critical scripts are
+  protected. A displaced driver may run away or fight back.
+- Car and train headlights light the road ahead after dark. Use T to
+  preview midnight and W to try rain while a mission is running.
+
+Optional settings in user/user.conf take effect after restarting the game.
+The switches civilian_stress, criminal_survival, corpse_reactions and
+agent_loot default to true. Set npc_flee_speed to a percentage from 100
+to 500. The default is 250.
+
+Review note: the test for a calm gangster selecting a newly collected
+item is still open.
 
 ### Stage 6 lighting and weather
 
@@ -188,6 +219,8 @@ Further gameplay and visual changes will follow in later imports.
 | 1–4 / Ctrl + 1–4 | Select that agent / toggle their place in the selection. Clicking a portrait supports the same modifier. |
 | 0 or the group button | Switch between all available agents and the leader alone. |
 | Left-click on the map | Move to the point, follow a person, pick up a weapon or use a vehicle, depending on the target. Hold Ctrl to queue a move, pickup or vehicle order. |
+| Left-click a car | Board or leave it. Only the driver can give driving orders on the map or minimap. |
+| Right-click an occupied car | Holster the leader?s weapon first to order a takeover. With a firearm drawn, right-click still fires. |
 | Left-click on the minimap | Move to the clicked position within a tile. The squad forms around the destination. Agents can also reposition within their current tile. On open ground they keep separate paths through a tile. At doors and stairs they follow the available route. |
 | Hold / release the right mouse button on the map | Fire with the selected agents / cease fire. |
 | Left-click an inventory slot or press F5–F8 | Select or holster equipment. F5–F8 access slots 1–4. Click the icons for slots 5–8. Ctrl also applies a selected medikit or shield to equipped squadmates. |
@@ -235,6 +268,10 @@ Their authorship and copyright notices are preserved in [AUTHORS](AUTHORS)
 and the source headers.
 
 ## Download and run on Windows
+
+For the local review, extract OpenSynd-0.9.5-Windows-x64-review.zip into
+a fresh directory and follow the setup instructions below. The latest
+public build is still Stage 6.
 
 - Download **OpenSynd-0.9.4-Windows-x64.zip** from the
   [0.9.4 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.4).

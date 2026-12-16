@@ -491,12 +491,20 @@ public:
     //! Return true if the ped is moving
     bool isMoving() { return speed_ != 0; }
     //! Returns true if object currently has a destination point (ie it's arrived)
+    // Inspect the planned waypoints without modifying the route.
+    const std::list<TilePoint>& debugRoute( ) const
+    {
+        return dest_path_;
+    }
+
     bool hasDestination() { return !dest_path_.empty(); }
 
     FreeWay hold_on_;
 
 protected:
     bool addOffsetToPosition(int nOffX, int nOffY);
+    //! Set the actual speed after a subclass has integrated its movement profile.
+    void setMovementSpeed(int value) { speed_ = value > 0 ? value : 0; }
 
     /*!
      * @brief Return a modified speed based on contextual parameters.

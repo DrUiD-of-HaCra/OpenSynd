@@ -82,6 +82,12 @@ void AppContext::updateCombatOption( CombatOption option, bool enabled )
     combatOptions_[index] = enabled;
 }
 
+// Clamp the NPC escape speed to the supported percentage range.
+void AppContext::setNpcFleeSpeed( int percent )
+{
+    npcFleeSpeed_ = std::clamp( percent, 100, 500 );
+}
+
 AppContext::AppContext() {
     for ( size_t i = 0; i < bulletProfiles_.size( ); ++i )
     {
@@ -198,6 +204,11 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
                           userConf.read<int>( prefix + "length", defaults.length ),
                           userConf.read<int>( prefix + "intensity", defaults.intensity )} );
     }
+    civilianStress_ = userConf.read( "civilian_stress", true );
+    setNpcFleeSpeed( userConf.read( "npc_flee_speed", 250 ) );
+    criminalSurvival_ = userConf.read( "criminal_survival", true );
+    corpseReactions_ = userConf.read( "corpse_reactions", true );
+    agentLoot_ = userConf.read( "agent_loot", true );
     const int languageID = userConf.read("language", 0);
     std::string defaultDir;
     fs_utl::File::getDefaultSaveFolder(defaultDir);

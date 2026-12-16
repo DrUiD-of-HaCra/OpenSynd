@@ -195,6 +195,16 @@ struct EmissionFrame
     std::vector<uint8_t> mask;
     std::vector<LocalLight> sources;
 
+    // Place the headlight beam and its brighter core ahead of the vehicle.
+    void addVehicleHeadlight( float x, float y, float z, float dx, float dy )
+    {
+        if ( !local || !sceneryLights )
+        {
+            return;
+        }
+        sources.push_back( { x + dx * 0.6f, y + dy * 0.6f, z + 0.25f, 2, sceneryStrength, dx, dy, 0.8f } );
+        sources.push_back( { x + dx * 1.0f, y + dy * 1.0f, z + 0.1f, 0.9f, sceneryStrength, dx, dy, 0.3f } );
+    }
     size_t emissivePixels = 0;
 
     // Make this frame the active destination for emission samples.

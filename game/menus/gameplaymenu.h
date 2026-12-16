@@ -25,6 +25,8 @@
 #ifndef GAMEPLAYMENU_H
 #define GAMEPLAYMENU_H
 
+#include <chrono>
+#include <vector>
 #include "fs-engine/menus/menumanager.h"
 #include "fs-engine/camera_zoom.h"
 #include "fs-engine/events/event.h"
@@ -101,6 +103,7 @@ protected:
     void drawMissionHint();
     void drawWeaponSelectors();
     void drawPausePanel();
+    void drawVehicleOccupancy();
     ///@}
     
     //! Scroll the map horizontally.
@@ -109,6 +112,8 @@ protected:
     bool scrollOnY();
     //void improveScroll(int &newScrollX, int &newScrollY);
     fs_eng::CameraZoom cameraZoom_;
+    std::vector<uint8_t> inspectedVehicles_;
+    std::chrono::steady_clock::time_point vehicleInspectionRefresh_{};
     bool aimCursorLatched_ = false;
     bool quietPause_ = false;
     bool selectionBoxPending_ = false;

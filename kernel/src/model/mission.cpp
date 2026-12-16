@@ -336,6 +336,20 @@ void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
  * Checks if objectives are completed or failed and updates
  * mission status.
  */
+// Check whether any mission objective references this entity.
+bool Mission::isObjectiveTarget( const MapObject* object ) const
+{
+    for ( auto* objective : objectives_ )
+    {
+        auto* targeted = dynamic_cast<TargetObjective*>( objective );
+        if ( targeted && targeted->target( ) == object )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Mission::checkObjectives() {
     // A scenario may already have ended the mission during actor updates.
     if (!isRunning()) return;

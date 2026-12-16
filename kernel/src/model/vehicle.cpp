@@ -28,6 +28,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <queue>
 
 #include "fs-engine/gfx/animationmanager.h"
 #include "fs-kernel/model/mission.h"
@@ -79,7 +83,8 @@ void Vehicle::doUpdateState(uint32_t elapsed) {
  *
  */
 void Vehicle::addPassenger(PedInstance *pPed) {
-    if(!containsPed(pPed)) {
+    if ( !containsPed( pPed ) && (!isCar( ) || hasFreeSeat( )) )
+    {
         passengers_.push_back(pPed);
         pPed->putInVehicle(this);
     }
@@ -113,6 +118,48 @@ bool Vehicle::containsOurAgents() {
         }
     }
     return false;
+}
+
+// Calculate how far the observer can inspect a vehicle's occupants.
+int Vehicle::occupancyInspectionRange( PedInstance* observer )
+{
+    if ( !observer )
+    {
+        return 0;
+    }
+    auto* eyes = observer->slot( Mod::MOD_EYES );
+    const int level = eyes ? static_cast<int>( eyes->getVersion( ) ) + 1 : 0;
+    return std::max( 0, observer->perceptionRange( ) ) * (4+level) / 8;
+}
+
+// Check the observer's range and line of sight to the vehicle.
+bool Vehicle::canInspectOccupants( Mission* mission, PedInstance* observer )
+{
+    if ( !mission || !observer || !observer->isOurAgent( ) || !observer->isAlive( ) || !isAlive( ) )
+    {
+        return false;
+    }
+    if ( observer->inVehicle( ) == this )
+    {
+        return true;
+    }
+    const int range = occupancyInspectionRange( observer );
+    WorldPoint origin( observer->position( ) );
+    WorldPoint endpoint( position( ) );
+    origin.z += observer->sizeZ( ) / 2;
+    endpoint.z += sizeZ( ) / 2;
+    const double distance = std::hypot( double( endpoint.x - origin.x ), double( endpoint.y - origin.y ),
+                                        double( endpoint.z - origin.z ) );
+    if ( range <= 0 || distance > range )
+    {
+        return false;
+    }
+    ShootableMapObject* blocker = nullptr;
+    const ShootableMapObject* originObject =
+        observer->inVehicle( ) ? static_cast<ShootableMapObject*>( observer->inVehicle( ) ) : observer;
+    return mission->checkIfBlockersInShootingLine( origin, &blocker, &endpoint, true, false, range, nullptr,
+                                                   originObject ) == 1 ||
+           blocker == this;
 }
 
 /*!
@@ -361,150 +408,120 @@ bool GenericCar::dirWalkable(TilePoint *p, int x, int y, int z) {
  * \param destinationPt destination point
  * \return true if destination has been set correctly.
  */
-bool GenericCar::initMovementToDestination(Mission *pMission, const TilePoint &destinationPt) {
-    std::map < TilePoint, uint16_t > open;
-    std::set < TilePoint > closed;
-    std::map < TilePoint, TilePoint > parent;
-    int basex = pos_.tx, basey = pos_.ty;
-    std::vector < TilePoint > path2add;
-    path2add.reserve(16);
-    int x = destinationPt.tx;
-    int y = destinationPt.ty;
-    int z = destinationPt.tz;
-    int ox = destinationPt.ox;
-    int oy = destinationPt.oy;
-
-    pMap_->adjXYZ(x, y, z);
-    // NOTE: we will be using lower tiles, later will restore Z coord
-    z = pos_.tz - 1;
-
-    clearDestination();
-
-    if (!isDrawable() || isDead() || !(pMap_->isTileWalkableByCar(x, y, z))) {
-#if 0
-#if _DEBUG
-        if (!(map_ == -1 || health_ <= 0)) {
-            printf("non-walking tile is target to drive\n");
-            printf("tileAt %i\n",
-                (unsigned int)pMap_->tileAt(x, y, z));
-            printf("tile x = %i, y = %i, z = %i\n", x, y, z);
-        }
-#endif
-#endif
+bool GenericCar::initMovementToDestination( [[maybe_unused]] Mission* pMission,
+                                            const TilePoint& destinationPt )
+{
+    const double retainedSpeed = hasDestination( ) && speed( ) > 0 ? driveSpeed_ : 0;
+    clearDestination( );
+    driveSpeed_ = 0;
+    driveRemainderX_ = driveRemainderY_ = 0;
+    driveTimeRemainder_ = 0;
+    if ( !pMap_ || !isDrawable( ) || isDead( ) || movementSpeedLimit( ) <= 0 )
+    {
+        return false;
+    }
+    const int z = pos_.tz - 1;
+    if ( z < 0 || z >= pMap_->maxZ( ) )
+    {
         return false;
     }
 
-    // If vehicle is on a non drivable place, first set a path to a drivable tile
-    if (!pMap_->isTileWalkableByCar(pos_.tx, pos_.ty, z)) {
-        TilePoint currentPos(pos_.tx , pos_.ty, z, pos_.ox, pos_.oy);
-
-        if(!findPathToNearestWalkableTile(currentPos, &basex, &basey, &path2add)) {
+    int x = destinationPt.tx;
+    int y = destinationPt.ty;
+    int targetZ = destinationPt.tz;
+    pMap_->adjXYZ( x, y, targetZ );
+    int basex = pos_.tx, basey = pos_.ty;
+    std::vector<TilePoint> path2add;
+    if ( !pMap_->isTileWalkableByCar( basex, basey, z ) )
+    {
+        TilePoint currentPos( basex, basey, z, pos_.ox, pos_.oy );
+        if ( !findPathToNearestWalkableTile( currentPos, &basex, &basey, &path2add ) )
+        {
             return false;
         }
     }
 
-    TilePoint closest;
-    float closest_dist = 100000;
-
-    uint16_t wrong_dir = (uint16_t)getDiscreteDirection(4);
-    if (wrong_dir == 0x0)
-        wrong_dir = 0x0400;
-    else if(wrong_dir == 0x1)
-        wrong_dir = 0x6000;
-    else if(wrong_dir == 0x2)
-        wrong_dir = 0x0;
-    else if(wrong_dir == 0x3)
-        wrong_dir = 0x0020;
-    open.insert(std::pair< TilePoint, uint16_t >(TilePoint(basex, basey, z, pos_.ox, pos_.oy),
-        wrong_dir));
-    int watchDog = 1000;
-
-    while (!open.empty()) {
-        watchDog--;
-        float dist = 100000;
-        TilePoint p;
-        std::map < TilePoint, uint16_t >::iterator pit;
-        for (std::map < TilePoint, uint16_t >::iterator it = open.begin();
-             it != open.end(); it++)
+    // Include arrival direction in the visited state: a one-way junction may
+    // need to be approached from another side. Each state is expanded once.
+    constexpr int dx[] = { -1, 1, 0, 0 };
+    constexpr int dy[] = { 0, 0, -1, 1 };
+    constexpr uint16_t reverse[] = { 0x0020, 0x6000, 0x0000, 0x0400 };
+    constexpr uint16_t forbidden[] = { 0x6000, 0x0020, 0x0400, 0x0000 };
+    constexpr uint16_t masks[] = { 0xF000, 0x00F0, 0x0F00, 0x000F };
+    constexpr uint16_t lanes[] = { 0x6000, 0x0020, 0x0400, 0x0000 };
+    constexpr uint16_t initialReverse[] = { 0x0400, 0x6000, 0x0000, 0x0020 };
+    const int width = pMap_->maxX( );
+    const int height = pMap_->maxY( );
+    const auto state = [width]( int tx, int ty, int heading )
+    {
+        return (ty * width + tx) * 4 + heading;
+    };
+    int initialHeading = 0;
+    while ( reverse[initialHeading] != initialReverse[getDiscreteDirection( 4 )] )
+    {
+        ++initialHeading;
+    }
+    const int start = state( basex, basey, initialHeading );
+    std::vector<int> parent( static_cast<size_t>( width ) * height * 4, -2 );
+    std::queue<int> open;
+    parent[start] = -1;
+    open.push( start );
+    int best = start;
+    int64_t bestDistance = std::numeric_limits<int64_t>::max( );
+    const int64_t requestedX = static_cast<int64_t>( x ) * 256 + std::clamp( destinationPt.ox, 0, 255 );
+    const int64_t requestedY = static_cast<int64_t>( y ) * 256 + std::clamp( destinationPt.oy, 0, 255 );
+    while ( !open.empty( ) )
+    {
+        const int current = open.front( );
+        open.pop( );
+        TilePoint point( (current/4) % width, (current/4) / width, z );
+        // Geometric nearest reachable street tile; equal distances keep the
+        // first (shortest) BFS route. No watchdog returns a temporary detour.
+        const int64_t distanceX = point.tx * 256 + 128 - requestedX;
+        const int64_t distanceY = point.ty * 256 + 128 - requestedY;
+        const int64_t distance = distanceX * distanceX + distanceY * distanceY;
+        if ( distance < bestDistance )
         {
-            float d =
-                sqrt((float) (x - it->first.tx) * (x - it->first.tx) +
-                     (y - it->first.ty) * (y - it->first.ty));
-            if (d < dist) {
-                dist = d;
-                p = it->first;
-                pit = it;       // it cannot be const_iterator because of this assign
-                wrong_dir = it->second;
-            }
+            best = current;
+            bestDistance = distance;
         }
-        if (dist < closest_dist) {
-            closest = p;
-            closest_dist = dist;
-        }
-        //printf("found best dist %f in %i nodes\n", dist, open.size());
-        open.erase(pit);
-        closed.insert(p);
-
-        if ((p.tx == x && p.ty == y && p.tz == z)
-            || watchDog < 0)
+        if ( point.tx == x && point.ty == y )
         {
-            if (watchDog < 0) {
-                p = closest;
-                dest_path_.
-                    push_front(TilePoint
-                               (p.tx, p.ty, p.tz, ox, oy));
-            } else
-                dest_path_.push_front(TilePoint(x, y, z, ox, oy));
-            while (parent.find(p) != parent.end()) {
-                p = parent[p];
-                if (p.tx == pos_.tx && p.ty == pos_.ty
-                    && p.tz == z)
-                    break;
-                dest_path_.push_front(p);
-            }
+            best = current;
             break;
         }
-
-        std::map <TilePoint, uint16_t> neighbours;
-        uint16_t goodDir = tileDir(p.tx, p.ty, p.tz);
-
-        if (wrong_dir != 0x6000 && p.tx > 0) {
-            if (dirWalkable(&p, p.tx - 1, p.ty, p.tz)
-                && ((goodDir & 0xF000) == 0x6000 || goodDir == 0xFFFF))
-                neighbours[TilePoint(p.tx - 1, p.ty, p.tz)] = 0x0020;
-        }
-
-        if (wrong_dir != 0x0020 && p.tx < pMap_->maxX()) {
-            if (dirWalkable(&p, p.tx + 1, p.ty, p.tz)
-                && ((goodDir & 0x00F0) == 0x0020 || goodDir == 0xFFFF))
-                neighbours[TilePoint(p.tx + 1, p.ty, p.tz)] = 0x6000;
-        }
-
-        if (wrong_dir != 0x0400 && p.ty > 0)
-            if (dirWalkable(&p, p.tx, p.ty - 1, p.tz)
-                && ((goodDir & 0x0F00) == 0x0400 || goodDir == 0xFFFF))
-                neighbours[TilePoint(p.tx, p.ty - 1, p.tz)] = 0x0;
-
-        if (wrong_dir != 0x0000 && p.ty < pMap_->maxY())
-            if (dirWalkable(&p, p.tx, p.ty + 1, p.tz)
-                && ((goodDir & 0x000F) == 0x0 || goodDir == 0xFFFF))
-                neighbours[TilePoint(p.tx, p.ty + 1, p.tz)] = 0x0400;
-
-        for (std::map <TilePoint, uint16_t>::iterator it = neighbours.begin();
-            it != neighbours.end(); it++)
-            if (dirWalkable(&p, it->first.tx, it->first.ty,
-                it->first.tz)
-                && open.find(it->first) == open.end()
-                && closed.find(it->first) == closed.end())
+        const uint16_t goodDir = tileDir( point.tx, point.ty, z );
+        for ( int direction = 0; direction < 4; ++direction )
+        {
+            const int nx = point.tx + dx[direction];
+            const int ny = point.ty + dy[direction];
+            if ( nx < 0 || ny < 0 || nx >= width || ny >= height ||
+                 reverse[current % 4] == forbidden[direction] ||
+                 (goodDir != 0xFFFF && (goodDir & masks[direction]) != lanes[direction]) ||
+                 !dirWalkable( &point, nx, ny, z ) )
             {
-                parent[it->first] = p;
-                open.insert(*it);
+                continue;
             }
+            const int next = state( nx, ny, direction );
+            if ( parent[next] != -2 )
+            {
+                continue;
+            }
+            parent[next] = current;
+            open.push( next );
+        }
+    }
+    for ( int current = best; current != start; current = parent[current] )
+    {
+        dest_path_.push_front( TilePoint( (current/4) % width, (current/4) / width, z ) );
+    }
+    if ( dest_path_.empty( ) )
+    {
+        dest_path_.push_back( TilePoint( basex, basey, z ) );
     }
 
     if(!dest_path_.empty()) {
         // Adjusting offsets for correct positioning
-        setSpeedToMax();
         int curox = pos_.ox;
         int curoy = pos_.oy;
         for(std::list < TilePoint >::iterator it = dest_path_.begin();
@@ -573,7 +590,10 @@ bool GenericCar::initMovementToDestination(Mission *pMission, const TilePoint &d
         }
     }
 
-    return !dest_path_.empty();
+    driveDestination_ = dest_path_.back( );
+    driveSpeed_ = retainedSpeed;
+    setMovementSpeed( static_cast<int>( std::lround( driveSpeed_ ) ) );
+    return true;
 }
 
 bool GenericCar::findPathToNearestWalkableTile(const TilePoint &startPt, int *basex, int *basey, std::vector < TilePoint > *path2add) {
@@ -666,109 +686,466 @@ bool GenericCar::findPathToNearestWalkableTile(const TilePoint &startPt, int *ba
  * Moves a vehicle on the map.
  * \param elapsed Elapsed time sine last frame.
  */
-bool GenericCar::doMove(uint32_t elapsed, Mission *m)
+
+// Local driving model: 150% on long straights, 50% at turns. Braking
+// looks ahead along the actual lane waypoints, including the final stop.
+double GenericCar::driveSpeedLimit( )
+{
+    const double base = movementSpeedLimit( );
+    const double braking = base / 0.65;
+    double limit = base * 1.5;
+    double distance = 0;
+    double fromX = pos_.tx * 256 + pos_.ox + driveRemainderX_;
+    double fromY = pos_.ty * 256 + pos_.oy + driveRemainderY_;
+    for ( auto it = dest_path_.begin( ); it != dest_path_.end( ); ++it )
+    {
+        const double toX = it->tx * 256 + it->ox;
+        const double toY = it->ty * 256 + it->oy;
+        const double dx = toX - fromX;
+        const double dy = toY - fromY;
+        const double length = std::hypot( dx, dy );
+        distance += length;
+        const auto next = std::next( it );
+        if ( next == dest_path_.end( ) )
+        {
+            limit = std::min( limit, std::sqrt( 2 * braking * distance ) );
+            break;
+        }
+        const double nextX = next->tx * 256 + next->ox - toX;
+        const double nextY = next->ty * 256 + next->oy - toY;
+        const double nextLength = std::hypot( nextX, nextY );
+        if ( length > 0.001 && nextLength > 0.001 &&
+             (dx * nextX + dy * nextY) / (length*nextLength) < 0.8660254 )
+        {
+            const double cornerSpeed = base * 0.5;
+            limit = std::min( limit, std::sqrt( cornerSpeed * cornerSpeed + 2 * braking * distance ) );
+        }
+        // Farther points cannot constrain the current maximum speed.
+        if ( distance > base * base * 2.25 / (2*braking) )
+        {
+            break;
+        }
+        fromX = toX;
+        fromY = toY;
+    }
+    return limit;
+}
+
+// Check whether the current driving order comes from a script.
+bool GenericCar::scriptedDrive( Mission* mission )
+{
+    if ( !mission || !pDriver_ || !pDriver_->isAlive( ) || pDriver_->isPlayerTeam( ) )
+    {
+        return false;
+    }
+    auto* action = pDriver_->currentAction( );
+    if ( !dynamic_cast<DriveVehicleAction*>( action ) || action->source( ) == Action::kActionNotScripted )
+    {
+        return false;
+    }
+    if ( mission->isObjectiveTarget( this ) )
+    {
+        return true;
+    }
+    for ( auto* passenger : passengers_ )
+    {
+        if ( passenger->isAlive( ) && mission->isObjectiveTarget( passenger ) )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Check whether this vehicle and its occupants allow a takeover.
+bool GenericCar::canBeHijacked( Mission* mission )
+{
+    if ( !mission || isDead( ) || !pDriver_ || !pDriver_->isAlive( ) || pDriver_->isPlayerTeam( ) ||
+         mission->isObjectiveTarget( this ) )
+    {
+        return false;
+    }
+    for ( auto* ped : passengers_ )
+    {
+        if ( mission->isObjectiveTarget( ped ) )
+        {
+            return false;
+        }
+        // Preserve critical mission scripts; ordinary repeating street routes
+        // can be interrupted by this explicit player command.
+        for ( auto* first : { ped->defaultAction( ), ped->altAction( ) } )
+        {
+            unsigned checked = 0;
+            for ( auto* action = first; action && checked++ < 4096; action = action->next( ) )
+            {
+                if ( dynamic_cast<ScriptMissionEndAction*>( action ) ||
+                     dynamic_cast<ScriptGridTriggerAction*>( action ) ||
+                     dynamic_cast<EscapeAction*>( action ) )
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// Check the route ahead for traffic restrictions.
+double GenericCar::trafficClearance( Mission* mission )
+{
+    trafficBlocker_ = nullptr;
+    if ( !mission )
+    {
+        return std::numeric_limits<double>::infinity( );
+    }
+    const bool scripted = scriptedDrive( mission );
+    bool armedScript = false;
+    if ( scripted )
+    {
+        for ( size_t i = 0; i < pDriver_->numWeapons( ); ++i )
+        {
+            auto* gun = pDriver_->weapon( i );
+            if ( gun->canShoot( ) && gun->ammoRemaining( ) > 0 && gun->range( ) >= 768 )
+            {
+                armedScript = true;
+            }
+        }
+    }
+    double nearest = std::numeric_limits<double>::infinity( );
+    double travelled = 0;
+    WorldPoint from( pos_ );
+    for ( const auto& waypoint : dest_path_ )
+    {
+        const WorldPoint to( waypoint );
+        const double dx = to.x - from.x;
+        const double dy = to.y - from.y;
+        const double length = std::hypot( dx, dy );
+        if ( length < 0.001 )
+        {
+            continue;
+        }
+        const double ux = dx / length;
+        const double uy = dy / length;
+        auto clearance = [&]( double x, double y, double width, double gap )
+        {
+            const double along = (x-from.x) * ux + (y-from.y) * uy;
+            const double across = std::abs( (x-from.x) * uy - (y-from.y) * ux );
+            if ( along <= 0 || along > length + gap || across > width )
+            {
+                return std::numeric_limits<double>::infinity( );
+            }
+            return std::max( 0.0, travelled + along - gap );
+        };
+        for ( size_t i = 0; i < mission->numVehicles( ); ++i )
+        {
+            auto* other = mission->vehicle( i );
+            if ( other == this || other->isDead( ) || other->tileZ( ) != pos_.tz )
+            {
+                continue;
+            }
+            const WorldPoint point( other->position( ) );
+            // Lane footprint is narrower than the old 512-unit shooting box.
+            // An armed scripted driver reserves blast clearance before leaving his car.
+            const double gap = armedScript && other->speed( ) == 0 ? 704 : 352;
+            const double distance = clearance( point.x, point.y, 128, gap );
+            if ( distance < nearest )
+            {
+                nearest = distance;
+                trafficBlocker_ = other;
+            }
+        }
+        if ( !scripted )
+        {
+            for ( size_t i = 0; i < mission->numPeds( ); ++i )
+            {
+                auto* ped = mission->ped( i );
+                if ( ped->isDead( ) || ped->inVehicle( ) || ped->tileZ( ) != pos_.tz )
+                {
+                    continue;
+                }
+                const WorldPoint point( ped->position( ) );
+                double distance = clearance( point.x, point.y, 96, 208 );
+                if ( ped->isState( PedInstance::pa_smWalking ) )
+                {
+                    const double angle = ped->direction( ) * 3.141592653589793 / 128;
+                    // Anticipate people entering the lane over the next half second.
+                    for ( double seconds : { 0.25, 0.5 } )
+                    {
+                        distance = std::min( distance,
+                                             clearance( point.x + std::sin( angle ) * ped->speed( ) * seconds,
+                                                        point.y + std::cos( angle ) * ped->speed( ) * seconds,
+                                                        96, 208 ) );
+                    }
+                }
+                if ( distance < nearest )
+                {
+                    nearest = distance;
+                    trafficBlocker_ = nullptr;
+                }
+            }
+            for ( size_t i = 0; i < mission->numStatics( ); ++i )
+            {
+                auto* signal = dynamic_cast<Semaphore*>( mission->statics( i ) );
+                if ( !signal || signal->isDead( ) || std::abs( signal->tileZ( ) - pos_.tz ) > 1 ||
+                     signal->allowsTraffic( std::abs( dx ) >= std::abs( dy ) ) )
+                {
+                    continue;
+                }
+                const WorldPoint point( signal->position( ) );
+                // Once inside the intersection, finish crossing even if the phase changes.
+                const WorldPoint current( pos_ );
+                if ( (point.x-current.x) * ux + (point.y-current.y) * uy < 256 )
+                {
+                    continue;
+                }
+                const double distance = clearance( point.x, point.y, 160, 256 );
+                if ( distance < nearest )
+                {
+                    nearest = distance;
+                    trafficBlocker_ = nullptr;
+                }
+            }
+        }
+        travelled += length;
+        if ( travelled > 1536 || travelled > nearest + 352 )
+        {
+            break;
+        }
+        from = to;
+    }
+    return nearest;
+}
+
+// Apply vehicle contacts to pedestrians in the car's path.
+void GenericCar::hitPedestrians( Mission* mission, const WorldPoint& from )
+{
+    if ( !mission || !scriptedDrive( mission ) || driveSpeed_ < 1 )
+    {
+        return;
+    }
+    const WorldPoint to( pos_ );
+    const double dx = to.x - from.x;
+    const double dy = to.y - from.y;
+    const double lengthSquared = dx * dx + dy * dy;
+    if ( lengthSquared < 0.001 )
+    {
+        return;
+    }
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        auto* ped = mission->ped( i );
+        if ( ped->isDead( ) || ped->inVehicle( ) || ped->tileZ( ) != pos_.tz ||
+             collisionCooldown_.count( ped->id( ) ) || !ped->canTakeAction( Action::kActTypeHit ) )
+        {
+            continue;
+        }
+        const WorldPoint point( ped->position( ) );
+        const double t =
+            std::clamp( ((point.x-from.x) * dx + (point.y-from.y) * dy) / lengthSquared, 0.0, 1.0 );
+        if ( std::hypot( point.x - from.x - t * dx, point.y - from.y - t * dy ) > 112 )
+        {
+            continue;
+        }
+        int impact = 4;
+        if ( getType( ) == kVehicleTypeLargeArmored || getType( ) == kVehicleTypeLargeArmoredDamaged )
+        {
+            impact = 12;
+        }
+        else if ( getType( ) == kVehicleTypeSmallArmored )
+        {
+            impact = 8;
+        }
+        else if ( getType( ) == kVehicleTypeFireFighter || getType( ) == kVehicleTypeMedics )
+        {
+            impact = 6;
+        }
+        DamageToInflict damage{ };
+        damage.dtype = kDmgTypeCollision;
+        damage.dvalue = std::max(
+            1, static_cast<int>( std::lround(
+                   impact * std::clamp( driveSpeed_ / std::max( 1, movementSpeedLimit( ) ), 0.25, 1.5 ) ) ) );
+        damage.d_owner = this;
+        damage.originLocW = from;
+        // Contact on the front must push along the vehicle's motion.
+        damage.originLocW.x = point.x - static_cast<int>( dx / std::sqrt( lengthSquared ) * 128 );
+        damage.originLocW.y = point.y - static_cast<int>( dy / std::sqrt( lengthSquared ) * 128 );
+        damage.aimedLocW = point;
+        collisionCooldown_[ped->id( )] = 1000;
+        ped->handleHit( damage );
+    }
+}
+
+// Advance the car along its planned lane.
+bool GenericCar::advanceDrive( double distance, Mission* mission )
 {
     bool updated = false;
-    int used_time = elapsed;
-
-    while ((!dest_path_.empty()) && used_time != 0) {
-        if (hold_on_.wayFree == 1) { // Must wait
-            return updated;
-        } else if (hold_on_.wayFree == 2){
-            // Must stop : clear destination and stop
-            clearDestination();
-            return updated;
-        }
-
-        // Get distance between car and next NodePath
-        int adx =
-            dest_path_.front().tx * 256 + dest_path_.front().ox;
-        int ady =
-            dest_path_.front().ty * 256 + dest_path_.front().oy;
-        int atx = pos_.tx * 256 + pos_.ox;
-        int aty = pos_.ty * 256 + pos_.oy;
-        int diffx = adx - atx, diffy = ady - aty;
-
-        if (abs(diffx) < 16 && abs(diffy) < 16) {
-            // We reached the next point : remove it from path
-            pos_.oy = dest_path_.front().oy;
-            pos_.ox = dest_path_.front().ox;
-            pos_.ty = dest_path_.front().ty;
-            pos_.tx = dest_path_.front().tx;
-            dest_path_.pop_front();
-            // There's no following point so stop moving
-            if (dest_path_.size() == 0)
-                stop();
+    while ( !dest_path_.empty( ) )
+    {
+        const auto target = dest_path_.front( );
+        const double fromX = pos_.tx * 256 + pos_.ox + driveRemainderX_;
+        const double fromY = pos_.ty * 256 + pos_.oy + driveRemainderY_;
+        const WorldPoint before( pos_ );
+        const double dx = target.tx * 256 + target.ox - fromX;
+        const double dy = target.ty * 256 + target.oy - fromY;
+        const double length = std::hypot( dx, dy );
+        if ( length <= distance + 0.000001 )
+        {
+            setPosition( target );
+            driveRemainderX_ = driveRemainderY_ = 0;
+            dest_path_.pop_front( );
+            distance = std::max( 0.0, distance - length );
             updated = true;
-        } else {
-            setDirection(diffx, diffy, &dir_);
-            int dx = 0, dy = 0;
-            double d = sqrt((double)(diffx * diffx + diffy * diffy));
-            // This is the time for all the remaining distance to the node
-            double avail_time_use = (d / (double)speed()) * 1000.0;
-            // correcting time available regarding the time we have
-            if (avail_time_use > used_time)
-                avail_time_use = used_time;
-
-            // computes distance travelled by vehicle in the available time
-            if (abs(diffx) > 0)
-                // dx = diffx * (speed_ * used_time / 1000) / d;
-                dx = (int)((diffx * (speed() * avail_time_use) / d) / 1000);
-            if (abs(diffy) > 0)
-                // dy = diffy * (speed_ * used_time / 1000) / d;
-                dy = (int)((diffy * (speed() * avail_time_use) / d) / 1000);
-
-            // Updates the available time
-            if (dx || dy) {
-                int prv_time = used_time;
-                if (dx) {
-                    used_time -= (int)(((double) dx * 1000.0 * d)
-                        / (double)(diffx * speed()));
-                } else if (dy) {
-                    used_time -= (int)(((double) dy * 1000.0 * d)
-                        / (double)(diffy * speed()));
-                } else
-                    used_time = 0;
-                if (used_time < 0 || prv_time == used_time)
-                    used_time = 0;
-            } else
-                used_time = 0;
-
-            // Moves vehicle
-            addOffsetToPosition(dx, dy);
-#if 0
-            if (addOffsetToPosition(dx, dy)) {
-                ;
-            } else {
-                // TODO: avoid obstacles.
-                speed_ = 0;
+            hitPedestrians( mission, before );
+        }
+        else
+        {
+            if ( distance <= 0 )
+            {
+                break;
             }
-#endif
-            if(dest_path_.front().tx == pos_.tx
-                && dest_path_.front().ty == pos_.ty
-                && dest_path_.front().ox == pos_.ox
-                && dest_path_.front().oy == pos_.oy)
-                dest_path_.pop_front();
-            if (dest_path_.size() == 0)
-                stop();
-
+            if ( length > 1 )
+            {
+                setDirection( static_cast<int>( std::lround( dx ) ), static_cast<int>( std::lround( dy ) ),
+                              &dir_ );
+            }
+            const double toX = fromX + dx * distance / length;
+            const double toY = fromY + dy * distance / length;
+            const int newX = static_cast<int>( std::lround( toX ) );
+            const int newY = static_cast<int>( std::lround( toY ) );
+            addOffsetToPosition( newX - (pos_.tx * 256 + pos_.ox), newY - (pos_.ty * 256 + pos_.oy) );
+            driveRemainderX_ = toX - newX;
+            driveRemainderY_ = toY - newY;
             updated = true;
+            hitPedestrians( mission, before );
+            break;
         }
     }
+    return updated;
+}
 
-    if (dest_path_.empty() && isMoving()) {
-        printf("Destination Unknown, full speed driving = %i ... doing full stop\n",
-               speed());
-        stop();
+// Advance the car using the elapsed movement budget.
+bool GenericCar::doMove( uint32_t elapsed, Mission* m )
+{
+    if ( elapsed == 0 )
+    {
+        return false;
     }
-    if (!passengers_.empty()) {
-        for (std::list<PedInstance *>::iterator it = passengers_.begin();
-            it != passengers_.end(); it++
-        ) {
-            (*it)->setPosition(pos_);
+    if ( trafficDriver_ )
+    {
+        bool stillClearing = false;
+        for ( auto* action = trafficDriver_->currentAction( ); action; action = action->next( ) )
+        {
+            if ( action == trafficAction_ )
+            {
+                stillClearing = true;
+                break;
+            }
+        }
+        if ( !stillClearing || !trafficDriver_->isAlive( ) || trafficDriver_->isPlayerTeam( ) )
+        {
+            releaseTrafficDriver( );
         }
     }
-
+    // Standalone route tests have no mission controller. Live animation passes
+    // null too, so use its mission only when the controller actually exists.
+    if ( !m )
+    {
+        auto* controller = MissionManager::singletonPtr( );
+        if ( controller && controller->mission( ) && controller->mission( )->get_map( ) == pMap_ )
+        {
+            m = controller->mission( );
+        }
+    }
+    for ( auto it = collisionCooldown_.begin( ); it != collisionCooldown_.end( ); )
+    {
+        if ( it->second <= elapsed )
+        {
+            it = collisionCooldown_.erase( it );
+        }
+        else
+        {
+            it->second -= elapsed;
+            ++it;
+        }
+    }
+    if ( hold_on_.wayFree == 2 )
+    {
+        clearDestination( );
+    }
+    if ( dest_path_.empty( ) || hold_on_.wayFree == 1 )
+    {
+        trafficBlocker_ = nullptr;
+        trafficWaitMs_ = 0;
+        driveSpeed_ = 0;
+        driveTimeRemainder_ = 0;
+        stop( );
+        return false;
+    }
+    if ( speed( ) == 0 )
+    {
+        driveSpeed_ = 0;
+    } // Also respect an external stop/clear.
+    bool updated = advanceDrive( 0 );
+    const double base = movementSpeedLimit( );
+    if ( base <= 0 )
+    {
+        stop( );
+        driveSpeed_ = 0;
+        return updated;
+    }
+    Vehicle* previousBlocker = trafficBlocker_;
+    double clearance = trafficClearance( m );
+    if ( trafficBlocker_ && trafficBlocker_ == previousBlocker && clearance <= 32 &&
+         trafficBlocker_->speed( ) == 0 )
+    {
+        trafficWaitMs_ += std::min( elapsed, uint32_t{ 1000 } );
+    }
+    else
+    {
+        trafficWaitMs_ = 0;
+    }
+    // Fixed simulation steps preserve the same acceleration/braking trajectory
+    // regardless of how frames partition the elapsed time. Keep substep time.
+    uint64_t remaining = uint64_t{ elapsed } + driveTimeRemainder_;
+    while ( remaining >= 8 && !dest_path_.empty( ) )
+    {
+        constexpr double seconds = 0.008;
+        const double limit = std::min( driveSpeedLimit( ), std::sqrt( 2 * base / 0.65 * clearance ) );
+        const double previous = driveSpeed_;
+        if ( driveSpeed_ < limit )
+        {
+            driveSpeed_ = std::min( limit, driveSpeed_ + base / 1.2 * seconds );
+        }
+        else
+        {
+            driveSpeed_ = std::max( limit, driveSpeed_ - base / 0.65 * seconds );
+        }
+        const double distance = std::min( clearance, (previous+driveSpeed_) * 0.5 * seconds );
+        updated |= advanceDrive( distance, m );
+        clearance = std::max( 0.0, clearance - distance );
+        if ( clearance <= 0 )
+        {
+            driveSpeed_ = 0;
+        }
+        remaining -= 8;
+    }
+    driveTimeRemainder_ = static_cast<uint32_t>( remaining % 8 );
+    if ( dest_path_.empty( ) )
+    {
+        driveSpeed_ = 0;
+        driveRemainderX_ = driveRemainderY_ = 0;
+        driveTimeRemainder_ = 0;
+        stop( );
+    }
+    else
+    {
+        setMovementSpeed( driveSpeed_ > 0 ? std::max( 1, static_cast<int>( std::lround( driveSpeed_ ) ) )
+                                          : 0 );
+    }
+    for ( auto* passenger : passengers_ )
+    {
+        passenger->setPosition( pos_ );
+    }
     return updated;
 }
 
@@ -801,20 +1178,24 @@ void GenericCar::handleHit(DamageToInflict &d) {
             dropPassenger(p);
         }
 
-        Explosion::createExplosion(g_missionCtrl.mission(), this, 512.0, 16, d.isFromPlayerTeam());
+        Explosion::createExplosion( g_missionCtrl.mission( ), this, 512.0, 16, d.isFromPlayerTeam( ) );
     } else if (pDriver_ != NULL && !pDriver_->isOurAgent()) {
         // in case the car is drived by someone else than our agents
         // and one of our agent shot the car then
         // the driver is ejected from the car
         // Usually he is alone in the car so don't bother with any passengers
         PedInstance *pShooter = dynamic_cast<PedInstance *>(d.d_owner);
-        if (pShooter && pShooter->isOurAgent()) {
+        if ( pShooter && pShooter->isPlayerTeam( ) && !pDriver_->isPlayerTeam( ) )
+        {
             PedInstance *pPed = pDriver_;
             dropPassenger(pPed);
             // Remove scripted actions for driving car
             pPed->destroyAllActions(true);
             // Make the ped start walking
             pPed->addToDefaultActions(new WalkToDirectionAction());
+            pPed->behaviour( ).handleBehaviourEvent( Behaviour::kBehvEvtEjectedFromVehicle, pShooter );
+            Behaviour::ProjectileImpact impact{ pShooter, WorldPoint( pPed->position( ) ) };
+            pPed->behaviour( ).handleBehaviourEvent( Behaviour::kBehvEvtProjectileImpact, &impact );
         }
     }
 }
@@ -826,9 +1207,56 @@ void GenericCar::handleHit(DamageToInflict &d) {
  */
 void GenericCar::addPassenger(PedInstance *p) {
     Vehicle::addPassenger(p);
-    if (pDriver_ == NULL && !p->isPersuaded()) {
+    if ( !containsPed( p ) )
+    {
+        return;
+    }
+    if ( pDriver_ == NULL && !p->isPersuaded( ) &&
+         (!trafficDriver_ || trafficDriver_ == p || p->isOurAgent( )) )
+    {
         // Ped becomes the driver
         pDriver_ = p;
+    }
+}
+
+// Let the driver leave to deal with a road blockage.
+void GenericCar::leaveForTraffic( PedInstance* ped, MovementAction* action )
+{
+    if ( !isDriver( ped ) )
+    {
+        return;
+    }
+    trafficDriver_ = ped;
+    trafficAction_ = action;
+    clearDestination( );
+    pDriver_ = nullptr;
+    Vehicle::dropPassenger( ped );
+}
+
+// Release the driver reserved for clearing a road blockage.
+void GenericCar::releaseTrafficDriver( )
+{
+    trafficDriver_ = nullptr;
+    trafficAction_ = nullptr;
+    if ( pDriver_ || isDead( ) )
+    {
+        return;
+    }
+    for ( auto* passenger : passengers_ )
+    {
+        if ( passenger->isAlive( ) && passenger->isOurAgent( ) )
+        {
+            pDriver_ = passenger;
+            return;
+        }
+    }
+    for ( auto* passenger : passengers_ )
+    {
+        if ( passenger->isAlive( ) && !passenger->isPersuaded( ) )
+        {
+            pDriver_ = passenger;
+            return;
+        }
     }
 }
 
@@ -842,11 +1270,21 @@ void GenericCar::dropPassenger(PedInstance *pPed) {
         pDriver_ = NULL;
         clearDestination();
 
+        for ( auto* passenger : passengers_ )
+        {
+            if ( passenger->isAlive( ) && passenger->isOurAgent( ) )
+            {
+                pDriver_ = passenger;
+                return;
+            }
+        }
+
         // find another driver in the remaining passengers
         for (std::list<PedInstance *>::iterator it = passengers_.begin();
             it != passengers_.end(); it++) {
             // take the first non persuaded
-            if (!(*it)->isPersuaded()) {
+            if ( (*it)->isAlive( ) && !(*it)->isPersuaded( ) )
+            {
                 pDriver_ = *it;
                 break;
             }
@@ -865,6 +1303,10 @@ void GenericCar::dropPassenger(PedInstance *pPed) {
  */
 void GenericCar::setDriver(PedInstance *pPed, bool forceDriver) {
     if (pPed != NULL) {
+        if ( !containsPed( pPed ) && !hasFreeSeat( ) )
+        {
+            return;
+        }
         if (pDriver_ == NULL || forceDriver) {
             pDriver_ = pPed;
         }

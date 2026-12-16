@@ -81,6 +81,11 @@ public:
                         uint32_t maxPlayTime = 0 );
     //! Plays a given animation
     bool play(uint16_t mapObjectAnimationId, uint8_t startFrame = 0, uint32_t newMaxPlayTime = 0);
+    bool playReverse(uint16_t animationId) {
+        if (!play(animationId)) return false;
+        reverse_ = true;
+        return true;
+    }
     //! Updates the current animation
     bool handleTick(uint32_t elapsed);
 
@@ -112,6 +117,7 @@ protected:
     std::vector<MapObjectAnimation> animations_;
     //! Flag to track is animation should be updated
     bool isPlaying_;
+    bool reverse_ = false;
     //! Save the current animation id
     uint16_t currentAnimationId_;
     //! The current animation being played

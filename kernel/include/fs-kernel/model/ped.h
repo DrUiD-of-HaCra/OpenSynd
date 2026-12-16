@@ -143,6 +143,7 @@ public:
     void setPanicImmuned() { panicImmuned_ = true; }
     //! Return true if the ped is currently in panic
     bool isInPanic();
+    void setInPanic(bool active) { inPanic_ = active; }
 
     //! MapObject::state_
     enum pedActionStateMasks {
@@ -185,6 +186,7 @@ public:
     void playWalkAndShootAnimation();
     void playPickupOrDropAnimation();
     void playHitAnimation();
+    void playGetUpAnimation();
     void playDyingAnimation();
     void playDeadAnimation();
     void playVaporizeAnimation();
@@ -301,6 +303,8 @@ public:
     //! See ShootableMovableMapObject::doMove()
     bool doMove(uint32_t elapsed, Mission *pMission) override;
 
+    //! Move an impact recoil without changing walking speed or facing.
+    int moveForRecoil(Mission *mission, DirMoveType &movement, int direction, int distance);
     uint8_t moveToDir(Mission *m, uint32_t elapsed, DirMoveType &dir_move,
         int dir = -1, int t_posx = -1, int t_posy = -1, int *dist = NULL,
         bool set_dist = false);
@@ -728,6 +732,7 @@ protected:
     std::set <PedInstance *> persuadedSet_;
     //! Tells whether the panic can react to panic or not
     bool panicImmuned_;
+    bool inPanic_ = false;
     //! This field is used to select a weapon after medikit was used
     WeaponInstance *pSelectedWeaponBeforeMedikit_;
 

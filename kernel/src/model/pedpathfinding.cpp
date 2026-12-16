@@ -2496,6 +2496,17 @@ bool PedInstance::doMove(uint32_t elapsed, Mission *pMission)
  * - 5b(32): dist passed set
  * - 6b(64): bouncing restored original dir (loop is possible)
  */
+int PedInstance::moveForRecoil(Mission *mission, DirMoveType &movement, int direction, int distance) {
+    if (distance <= 0) return 0;
+    const int facing = this->direction(), savedSpeed = speed();
+    setMovementSpeed(1000);
+    int travelled = distance;
+    moveToDir(mission, static_cast<uint32_t>(distance), movement, direction, -1, -1, &travelled, true);
+    setMovementSpeed(savedSpeed);
+    setDirection(facing);
+    return travelled;
+}
+
 uint8_t PedInstance::moveToDir(Mission* m, uint32_t elapsed, DirMoveType &dir_move,
     int dir, int t_posx, int t_posy, int* dist, bool set_dist)
 {

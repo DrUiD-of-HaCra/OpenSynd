@@ -27,6 +27,7 @@
 #define VEHICLE_H
 
 #include <string>
+#include <map>
 
 #include "fs-kernel/model/mapobject.h"
 #include "fs-kernel/model/map.h"
@@ -68,6 +69,8 @@ public:
     uint8_t getType() { return type_; }
     //! Return true if vehicle is a car
     bool isCar() { return type_ != kVehicleTypeTrainHead && type_ != kVehicleTypeTrainBody; }
+    static constexpr size_t kCarCapacity = 4;
+    bool hasFreeSeat() const { return passengers_.size() < kCarCapacity; }
 
     //! Adds the given ped to the list of passengers
     virtual void addPassenger(PedInstance *p);
@@ -87,6 +90,9 @@ public:
     }
     //! Returns true if the vehicle contains one of our agent
     bool containsOurAgents();
+    const std::list<PedInstance *> &passengers() const { return passengers_; }
+    static int occupancyInspectionRange(PedInstance *observer);
+    bool canInspectOccupants(Mission *mission, PedInstance *observer);
     //! Returns true if the vehicle contains peds considered hostile by the given ped
     bool containsHostilesForPed(PedInstance *p, unsigned int hostile_desc_alt);
 
@@ -125,6 +131,8 @@ public:
 
     //! See ShootableMovableMapObject::initMovementToDestination()
     bool initMovementToDestination(Mission *m, const TilePoint &destinationPt) override;
+    //! Actual reachable road endpoint chosen for the last drive order.
+    const TilePoint &driveDestination() const { return driveDestination_; }
 
     //! @copydoc ShootableMovableMapObject::doMove()
     bool doMove(uint32_t elapsed, Mission *m) override;
@@ -137,6 +145,12 @@ public:
     PedInstance *getDriver(void) {
         return pDriver_;
     }
+    bool scriptedDrive(Mission *mission);
+    Vehicle *trafficBlocker() const { return trafficBlocker_; }
+    uint32_t trafficWaitMs() const { return trafficWaitMs_; }
+    void leaveForTraffic(PedInstance *ped, MovementAction *action);
+    bool canBeHijacked(Mission *mission);
+    void releaseTrafficDriver();
     //! Set this ped as the new driver
     void setDriver(PedInstance *pPed, bool forceDriver = true);
 
@@ -158,6 +172,21 @@ protected:
 protected:
     //! Vehicle driver
     PedInstance *pDriver_;
+
+private:
+    double driveSpeedLimit();
+    bool advanceDrive(double distance, Mission *mission = nullptr);
+    double trafficClearance(Mission *mission);
+    void hitPedestrians(Mission *mission, const WorldPoint &from);
+    Vehicle *trafficBlocker_ = nullptr;
+    uint32_t trafficWaitMs_ = 0;
+    PedInstance *trafficDriver_ = nullptr;
+    MovementAction *trafficAction_ = nullptr;
+    std::map<uint16_t, uint32_t> collisionCooldown_;
+    TilePoint driveDestination_;
+    double driveSpeed_ = 0;
+    double driveRemainderX_ = 0, driveRemainderY_ = 0;
+    uint32_t driveTimeRemainder_ = 0;
 };
 
 }

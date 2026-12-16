@@ -580,6 +580,20 @@ int MapRenderer::drawObjectsOnTile( const fs_knl::TilePoint& tilePos, const Poin
                     a.drawn = true;
                 }
             }
+            if ( auto* frame = fs_eng::EmissionFrame::active;
+                 frame && frame->local && frame->sceneryLights &&
+                 pObj->getObject( )->is( fs_knl::MapObject::kNatureVehicle ) )
+            {
+                auto* car = static_cast<fs_knl::Vehicle*>( pObj->getObject( ) );
+                if ( !car->isDead( ) &&
+                     (car->isCar( ) || car->getType( ) == fs_knl::Vehicle::kVehicleTypeTrainHead) )
+                {
+                    const double angle = car->getDiscreteDirection( 4 ) * 1.5707963267948966;
+                    const float dx = float( std::sin( angle ) );
+                    const float dy = float( std::cos( angle ) );
+                    frame->addVehicleHeadlight( worldX, worldY, worldZ, dx, dy );
+                }
+            }
             ObjectToDraw *pNext = pObj->getNext();
             pool_.releaseResource(pObj);
             pObj = pNext;

@@ -36,6 +36,20 @@
 
 namespace fs_knl {
 
+// Use the resolved contact, never the initial aim point behind a blocker.
+static void notifyProjectileImpact(Mission *mission, const DamageToInflict &damage,
+                                  const WorldPoint &position) {
+    auto *source = dynamic_cast<PedInstance *>(damage.d_owner);
+    if (!source) return;
+    Behaviour::ProjectileImpact impact{source, position};
+    for (size_t i = 0; i < mission->numPeds(); ++i) {
+        auto *ped = mission->ped(i);
+        if (ped != source && ped->isAlive() && !ped->inVehicle() &&
+            !ped->isPlayerTeam() && ped->isCloseTo(position, 512))
+            ped->behaviour().handleBehaviourEvent(Behaviour::kBehvEvtProjectileImpact, &impact);
+    }
+}
+
 bool DamageToInflict::isFromPlayerTeam() const {
     if (playerOrigin.has_value()) return *playerOrigin;
     if (d_owner && d_owner->is(MapObject::kNaturePed)) {
@@ -113,6 +127,7 @@ void InstantImpactShot::resolveImpacts(Mission *pMission, bool flying) {
         }
         // creates impact sprite
         createImpactAnimation(pMission, pTargetHit, impactPosW);
+        notifyProjectileImpact(pMission, dmg_, impactPosW);
     }
 
     // finally distribute damage
@@ -684,6 +699,7 @@ void BulletShot::inflictDamage(Mission *mission) {
     lifeOver_ = true;
     trace_->finishProjectileLight( ); // Brief terminal streak also makes close shots readable.
     if (!drawImpact_) return;
+    notifyProjectileImpact(mission, dmg_, curPosW_);
     const auto animation = pShootableHit_ ? objectImpact_ : groundImpact_;
     if (animation != SFXObject::sfxt_Unknown) {
         auto impact = std::make_unique<SFXObject>(mission->get_map(), animation);

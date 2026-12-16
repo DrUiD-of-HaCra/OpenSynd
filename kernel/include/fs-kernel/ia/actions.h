@@ -85,6 +85,7 @@ public:
         kActTypePickUp,
         //! Drop weapon
         kActTypeDrop,
+        kActTypeAgentLoot,
         kActTypeUndefined
     };
 
@@ -229,6 +230,23 @@ protected:
     bool warnBehaviour_;
 };
 
+// Local post-kill pause, approach and safe weapon exchange for enemy agents.
+class AgentLootAction : public MovementAction {
+public:
+    explicit AgentLootAction(const WorldPoint &center);
+    bool suspend(PedInstance *ped) override;
+protected:
+    void doStart(Mission *mission, PedInstance *ped) override;
+    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+private:
+    WorldPoint center_;
+    uint32_t pauseMs_ = 1000, travelMs_ = 30000;
+    uint16_t weaponId_ = 0;
+    bool travelling_ = false;
+    bool eligible(PedInstance *ped, WeaponInstance *candidate, WeaponInstance **replacement);
+    void finish(PedInstance *ped);
+};
+
 /*!
  * This action is used to move a ped to a given point by walking.
  */
@@ -270,6 +288,7 @@ public:
     WalkToDirectionAction();
 
     void setMaxDistanceToWalk(int distance) { maxDistanceToWalk_ = distance; }
+    bool isFreeWalk() const { return destLocW_.x == -1 && maxDistanceToWalk_ == 0; }
     //! Suspend action
     bool suspend(PedInstance *pPed);
 protected:
@@ -487,21 +506,64 @@ protected:
     Vehicle *pVehicle_;
 };
 
+class HijackVehicleAction : public MovementAction {
+public:
+    explicit HijackVehicleAction(GenericCar *car);
+protected:
+    void doStart(Mission *mission, PedInstance *ped) override;
+    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+private:
+    bool planApproach(Mission *mission, PedInstance *ped);
+    GenericCar *car_;
+    TilePoint door_;
+    WorldPoint carPosition_;
+    uint32_t elapsedMs_ = 0, replanMs_ = 0;
+};
+
+//! Nonlethal removal, fall, get-up, then a short local fight/flee reaction.
+class EjectedDriverAction : public MovementAction {
+public:
+    EjectedDriverAction(PedInstance *source, int direction);
+    bool suspend(PedInstance *ped) override;
+    void resume(Mission *mission, PedInstance *ped) override;
+protected:
+    void doStart(Mission *mission, PedInstance *ped) override;
+    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+private:
+    void playPhase(PedInstance *ped);
+    PedInstance *source_;
+    int direction_, phase_ = 0;
+    uint32_t elapsedMs_ = 0;
+    double moveCredit_ = 0;
+    DirMoveType movement_;
+};
+
 /*!
  * This action is used to drive a vehicle to a point.
  */
 class DriveVehicleAction : public MovementAction {
 public:
     DriveVehicleAction(GenericCar *pVehicle, const TilePoint &dest);
+    bool suspend(PedInstance *pPed) override;
 
 protected:
     void doStart(Mission *pMission, PedInstance *pPed);
     bool doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
+    bool startRoute(Mission *pMission);
+    bool tryClearBlockage(Mission *mission, PedInstance *ped);
+    bool clearBlockage(uint32_t elapsed, Mission *mission, PedInstance *ped);
 protected:
     /*! Vehicle to drive.*/
     GenericCar *pVehicle_;
     /*! Destination point.*/
     TilePoint dest_;
+    TilePoint requestedDest_;
+    bool routeStarted_ = false;
+    enum class BlockagePhase { Driving, WalkingOut, Shooting, Returning };
+    BlockagePhase blockagePhase_ = BlockagePhase::Driving;
+    Vehicle *blockageTarget_ = nullptr;
+    uint32_t blockageTimeMs_ = 0;
+    uint32_t blockageRetryMs_ = 0;
 };
 
 /*!
@@ -560,6 +622,7 @@ public:
     WaitBeforeShootingAction(PedInstance *pPed);
 
     void setTarget(PedInstance *pPed) { pTarget_ = pPed; }
+    void setImmediate(bool immediate) { immediate_ = immediate; }
 protected:
     void doStart(Mission *pMission, PedInstance *pPed);
     bool doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
@@ -569,6 +632,7 @@ protected:
     PedInstance *pTarget_;
     /*! Duration of waiting.*/
     fs_utl::Timer waitTimer_;
+    bool immediate_ = false;
 };
 
 /*!
@@ -634,6 +698,10 @@ public:
 protected:
     void doStart(Mission *pMission, PedInstance *pPed);
     bool doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
+    DirMoveType recoilMove_;
+    int recoilDirection_ = 0;
+    uint32_t recoilMs_ = 0;
+    double recoilDistance_ = 0;
 };
 
 /*!
@@ -730,7 +798,7 @@ public:
     static const uint8 kShootActionSingleShoot;
 
 public:
-    ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon);
+    ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon, bool keepMoving = false);
 
     // Report the fraction of this firing cycle already completed.
     double readiness( ) const;
@@ -745,6 +813,7 @@ protected:
 protected:
     //! Where the player aimed with the mouse
     WorldPoint aimedAt_;
+    bool keepMoving_ = false;
     //! Time to wait between two shoot actions
     int timeToWait_ = 0;
     uint32_t cooldownElapsed_ = 0, cooldownDuration_ = 0;

@@ -24,6 +24,7 @@
  */
 
 #include "fs-kernel/ia/behaviour.h"
+#include "fs-engine/appcontext.h"
 
 #include "fs-kernel/model/ped.h"
 #include "fs-kernel/model/squad.h"
@@ -44,6 +45,24 @@ const int PoliceBehaviourComponent::kPoliceScoutDistance = 1500;
 const int PoliceBehaviourComponent::kPolicePendingTime = 1500;
 const int PlayerHostileBehaviourComponent::kEnemyScoutDistance = 1500;
 
+static PedInstance *nearbyShotSource(const Behaviour::BehaviourEvent &event, WorldPoint &threat) {
+    if (!event.pCtxt) return nullptr;
+    PedInstance *source = nullptr;
+    int radius = PanicComponent::kScoutDistance;
+    if (event.evtType == Behaviour::kBehvEvtProjectileImpact) {
+        auto *impact = static_cast<Behaviour::ProjectileImpact *>(event.pCtxt);
+        source = impact->source;
+        threat = impact->position;
+        radius = 512;
+        // Limit vertical spread independently of the wider horizontal radius.
+        if (std::abs(WorldPoint(event.pPed->position()).z - threat.z) > 128) return nullptr;
+    } else {
+        source = static_cast<PedInstance *>(event.pCtxt);
+        threat = WorldPoint(source->position());
+    }
+    return source && source != event.pPed && event.pPed->isCloseTo(threat, radius) ? source : nullptr;
+}
+
 Behaviour::~Behaviour() {
     destroyComponents();
 }
@@ -57,6 +76,7 @@ void Behaviour::destroyComponents() {
 }
 
 void Behaviour::handleBehaviourEvent(BehaviourEventType evtType, void *pCtxt) {
+    if (dynamic_cast<EjectedDriverAction *>(pThisPed_->currentAction())) return;
     for (std::list < BehaviourComponent * >::iterator it = compLst_.begin();
             it != compLst_.end(); it++) {
         BehaviourEvent event {pThisPed_, evtType, pCtxt};
@@ -83,6 +103,10 @@ void Behaviour::replaceAllcomponentsBy(BehaviourComponent *pComp) {
  * \param pMission Mission data
  */
 void Behaviour::execute(uint32_t elapsed, Mission *pMission) {
+    if ( dynamic_cast<EjectedDriverAction*>( pThisPed_->currentAction( ) ) )
+    {
+        return;
+    }
     if (pThisPed_->isDead()) {
         return;
     }
@@ -379,6 +403,590 @@ void PersuadedBehaviourComponent::changeTargetWeaponInAltActions(WeaponInstance 
     }
 }
 
+// Temporary FreeSynd model: ten simulation seconds, twice the walking speed.
+// Store the shot origin, so a dead/moving shooter cannot change the remembered threat.
+void CivilianStressComponent::faceAway( PedInstance* ped )
+{
+    const WorldPoint here( ped->position( ) );
+    if ( here.x == threat_.x && here.y == threat_.y )
+    {
+        ped->setDirection( (ped->id( ) * 37) % 256 );
+    }
+    else
+    {
+        ped->setDirection( here.x - threat_.x, here.y - threat_.y );
+    }
+}
+
+// Record events that trigger civilian stress.
+void CivilianStressComponent::handleBehaviourEvent( const Behaviour::BehaviourEvent& event )
+{
+    auto* ped = event.pPed;
+    if ( ped->isDead( ) || ped->isImmunedToPanic( ) )
+    {
+        return;
+    }
+    if ( event.evtType == Behaviour::kBehvEvtGunshot || event.evtType == Behaviour::kBehvEvtProjectileImpact )
+    {
+        WorldPoint threat;
+        auto* source = nearbyShotSource( event, threat );
+        if ( !source )
+        {
+            return;
+        }
+        if ( ped->type( ) == PedInstance::kPedTypeCriminal &&
+             source->type( ) == PedInstance::kPedTypeCriminal )
+        {
+            return;
+        }
+        threat_ = threat;
+        const bool starting = remainingMs_ == 0;
+        remainingMs_ = 10000;
+        ped->setInPanic( true );
+        faceAway( ped );
+        if ( starting )
+        {
+            if ( !ped->altAction( ) )
+            {
+                auto* walk = new WalkToDirectionAction( );
+                walk->setMaxDistanceToWalk( PanicComponent::kDistanceToRun );
+                walk->setWarnBehaviour( true );
+                ped->addToAltActions( walk );
+                ped->addToAltActions( new ResetScriptedAction( Action::kActionAlt ) );
+            }
+            ped->setCurrentActionWithSource( Action::kActionAlt );
+        }
+    }
+    else if ( event.evtType == Behaviour::kBehvEvtActionEnded && remainingMs_ )
+    {
+        // The repeatable walk will restart after this notification. Do not replace
+        // the current action from here: executeAction still owns its next pointer.
+        faceAway( ped );
+    }
+}
+
+// Advance the civilian's response to a nearby threat.
+void CivilianStressComponent::execute( const Behaviour::BehaviourParam& param )
+{
+    if ( !remainingMs_ )
+    {
+        return;
+    }
+    auto* ped = param.pPed;
+    if ( ped->isImmunedToPanic( ) )
+    {
+        remainingMs_ = 0;
+        ped->setInPanic( false );
+        return;
+    }
+    remainingMs_ -= std::min( remainingMs_, param.elapsed );
+    if ( remainingMs_ && ped->isMoving( ) )
+    {
+        ped->setSpeedToMax( );
+    }
+    if ( !remainingMs_ )
+    {
+        ped->setInPanic( false );
+        ped->stop( );
+        ped->setCurrentActionWithSource( Action::kActionDefault );
+    }
+}
+
+// Record threats that trigger the gangster's response.
+void CriminalSurvivalComponent::handleBehaviourEvent( const Behaviour::BehaviourEvent& event )
+{
+    if ( (event.evtType != Behaviour::kBehvEvtGunshot &&
+           event.evtType != Behaviour::kBehvEvtProjectileImpact) ||
+         event.pPed->isDead( ) || event.pPed->isImmunedToPanic( ) )
+    {
+        return;
+    }
+    WorldPoint threat;
+    auto* source = nearbyShotSource( event, threat );
+    if ( !source || source->type( ) == PedInstance::kPedTypeCriminal )
+    {
+        return;
+    }
+    if ( !hasThreat_ || threatId_ != source->id( ) )
+    {
+        reactionMs_ = 0;
+        event.pPed->cancelAutonomousFire( );
+    }
+    threatId_ = source->id( );
+    hasThreat_ = true;
+}
+
+// Update scavenging, escape and defensive fire for the gangster.
+void CriminalSurvivalComponent::execute( const Behaviour::BehaviourParam& param )
+{
+    auto* ped = param.pPed;
+    auto* mission = param.pMission;
+    if ( !mission || ped->isDead( ) || ped->isImmunedToPanic( ) )
+    {
+        hasThreat_ = false;
+        reactionMs_ = 0;
+        ped->cancelAutonomousFire( );
+        return;
+    }
+    // Encounter only: never replace the current route or walk toward a weapon.
+    pickupMs_ -= std::min( pickupMs_, param.elapsed );
+    if ( !pickupMs_ && ped->numWeapons( ) < WeaponHolder::kMaxHoldedWeapons )
+    {
+        pickupMs_ = 200;
+        WeaponInstance* found = nullptr;
+        double nearest = 97;
+        for ( size_t i = 0; i < mission->numWeaponsOnGround( ); ++i )
+        {
+            auto* gun = mission->weaponOnGround( i );
+            if ( gun->hasOwner( ) || gun->isDead( ) || gun->tileZ( ) != ped->tileZ( ) )
+            {
+                continue;
+            }
+            WorldPoint destination( gun->position( ) );
+            const double distance = ped->distanceToPosition( destination );
+            if ( distance > 96 || distance >= nearest )
+            {
+                continue;
+            }
+            WorldPoint origin( ped->position( ) );
+            if ( mission->checkBlockedByTile( origin, &destination, false, 96 ) != 1 )
+            {
+                continue;
+            }
+            double blockerDistance = distance;
+            auto* blocker = mission->checkBlockedByObject( &origin, &destination, &blockerDistance, ped );
+            if ( blocker && blocker != gun )
+            {
+                continue;
+            }
+            nearest = distance;
+            found = gun;
+        }
+        if ( found )
+        {
+            found->setOwner( ped );
+            found->deactivate( );
+            ped->addWeapon( found );
+            mission->removeWeaponOnGround( found );
+        }
+    }
+    if ( ped->isInPanic( ) && !ped->isUsingWeapon( ) &&
+         (!ped->selectedWeapon( ) || !ped->selectedWeapon( )->canShoot( ) ||
+           ped->selectedWeapon( )->ammoRemaining( ) <= 0) )
+    {
+        ped->deselectWeapon( );
+        ped->selectShootingWeaponWithAmmo( );
+    }
+    if ( !ped->isInPanic( ) || !hasThreat_ )
+    {
+        hasThreat_ = false;
+        reactionMs_ = 0;
+        ped->cancelAutonomousFire( );
+        return;
+    }
+    PedInstance* target = nullptr;
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        if ( mission->ped( i )->id( ) == threatId_ )
+        {
+            target = mission->ped( i );
+            break;
+        }
+    }
+    auto* gun = ped->selectedWeapon( );
+    bool visible = false;
+    if ( target && !target->isDead( ) && !target->inVehicle( ) && gun && gun->canShoot( ) &&
+         gun->ammoRemaining( ) > 0 )
+    {
+        const int range = std::min( PanicComponent::kScoutDistance, gun->range( ) );
+        WorldPoint origin( ped->position( ) );
+        WorldPoint destination( target->position( ) );
+        double distance = ped->distanceToPosition( destination );
+        if ( distance <= range && mission->checkBlockedByTile( origin, &destination, false, range ) == 1 )
+        {
+            auto* blocker = mission->checkBlockedByObject( &origin, &destination, &distance, ped );
+            visible = !blocker || blocker == target;
+        }
+    }
+    if ( !visible )
+    {
+        reactionMs_ = 0;
+        ped->cancelAutonomousFire( );
+        return;
+    }
+    const auto reaction = static_cast<uint32_t>( ped->getShootReactionTime( ) );
+    reactionMs_ += std::min( param.elapsed, reaction - std::min( reactionMs_, reaction ) );
+    if ( reactionMs_ >= reaction && !ped->isUsingWeapon( ) )
+    {
+        ped->addActionShootAt( WorldPoint( target->position( ) ), true );
+    }
+}
+
+// Update the pedestrian's response to a visible drawn weapon.
+void WeaponThreatComponent::execute( const Behaviour::BehaviourParam& param )
+{
+    auto* ped = param.pPed;
+    auto* mission = param.pMission;
+    if ( !mission || ped->isDead( ) || ped->isImmunedToPanic( ) || ped->isOurAgent( ) )
+    {
+        return;
+    }
+    // Combat and corpse reactions own both movement and weapon selection.
+    auto* current = ped->currentAction( );
+    auto* walk = dynamic_cast<WalkToDirectionAction*>( current );
+    if ( ped->isInPanic( ) || ped->isUsingWeapon( ) ||
+         (current &&
+           (!walk || current != ped->defaultAction( ) || !walk->isFreeWalk( ) || walk->isSuspended( ))) )
+    {
+        drewWeapon_ = false;
+        holsterMs_ = 0;
+        return;
+    }
+    turnMs_ -= std::min( turnMs_, param.elapsed );
+    holsterMs_ -= std::min( holsterMs_, param.elapsed );
+    scanMs_ -= std::min( scanMs_, param.elapsed );
+    if ( scanMs_ )
+    {
+        return;
+    }
+    scanMs_ = 200;
+    PedInstance* threat = nullptr;
+    double nearest = 1501;
+    bool sourceStillArmed = false;
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        auto* source = mission->ped( i );
+        auto* gun = source->selectedWeapon( );
+        if ( !source->isOurAgent( ) || source->isDead( ) || source->inVehicle( ) ||
+             source->tileZ( ) != ped->tileZ( ) || !gun || !gun->canShoot( ) )
+        {
+            continue;
+        }
+        WorldPoint origin( source->position( ) );
+        WorldPoint destination( ped->position( ) );
+        double distance = source->distanceToPosition( destination );
+        if ( distance > 1500 || mission->checkBlockedByTile( origin, &destination, false, 1500 ) != 1 )
+        {
+            continue;
+        }
+        auto* blocker = mission->checkBlockedByObject( &origin, &destination, &distance, source );
+        if ( blocker && blocker != ped )
+        {
+            continue;
+        }
+        if ( drewWeapon_ && source->id( ) == sourceId_ )
+        {
+            sourceStillArmed = true;
+        }
+        if ( origin.x == destination.x && origin.y == destination.y )
+        {
+            continue;
+        }
+        int toward = 0;
+        source->setDirection( destination.x - origin.x, destination.y - origin.y, &toward );
+        const int difference = std::abs( toward - source->direction( ) );
+        // +/- 32 of the 256-direction circle: a 90-degree cone.
+        if ( std::min( difference, 256 - difference ) > 32 || distance >= nearest )
+        {
+            continue;
+        }
+        nearest = distance;
+        threat = source;
+    }
+    if ( threat )
+    {
+        if ( walk && !turnMs_ )
+        {
+            const WorldPoint here( ped->position( ) );
+            const WorldPoint away( threat->position( ) );
+            ped->setDirection( here.x - away.x, here.y - away.y );
+            // Restart only this free walk, clearing its old obstacle-bounce direction.
+            // No panic flag: ordinary walking speed, unaffected by npc_flee_speed.
+            walk->reset( );
+            turnMs_ = 1000;
+        }
+        if ( ped->type( ) == PedInstance::kPedTypeCriminal && !ped->selectedWeapon( ) )
+        {
+            ped->selectShootingWeaponWithAmmo( );
+            if ( auto* gun = ped->selectedWeapon( ) )
+            {
+                drewWeapon_ = true;
+                drawnWeaponId_ = gun->id( );
+            }
+        }
+        if ( drewWeapon_ )
+        {
+            sourceId_ = threat->id( );
+            holsterMs_ = 2000;
+        }
+    }
+    else if ( drewWeapon_ )
+    {
+        if ( sourceStillArmed )
+        {
+            holsterMs_ = 2000;
+        }
+        if ( !holsterMs_ )
+        {
+            auto* gun = ped->selectedWeapon( );
+            // Do not hide a weapon selected by another behaviour in the meantime.
+            if ( gun && gun->id( ) == drawnWeaponId_ )
+            {
+                ped->deselectWeapon( );
+            }
+            drewWeapon_ = false;
+        }
+    }
+}
+
+// End the pedestrian's current corpse reaction.
+void CorpseReactionComponent::finish( PedInstance* ped, bool keepStress )
+{
+    if ( phase_ == Flee && !keepStress )
+    {
+        ped->setInPanic( false );
+    }
+    // Never reset an action installed by combat, a hit or a mission script.
+    if ( ped->currentAction( ) == savedAction_ && !ped->isUsingWeapon( ) )
+    {
+        ped->clearDestination( );
+        ped->goToState( PedInstance::pa_smStanding );
+        if ( ped->type( ) == PedInstance::kPedTypePolice && !gunWasSelected_ && !keepStress )
+        {
+            ped->deselectWeapon( );
+        }
+    }
+    phase_ = Idle;
+    if ( savedAction_ && ped->defaultAction( ) == savedAction_ )
+    {
+        savedAction_->reset( );
+    } // Restart free walk.
+    savedAction_ = nullptr;
+}
+
+// Update the corpse reaction in response to mission events.
+void CorpseReactionComponent::handleBehaviourEvent( const Behaviour::BehaviourEvent& event )
+{
+    if ( phase_ == Idle )
+    {
+        return;
+    }
+    if ( event.evtType == Behaviour::kBehvEvtHit || event.evtType == Behaviour::kBehvEvtWeaponOut )
+    {
+        finish( event.pPed );
+    }
+    else if ( event.evtType == Behaviour::kBehvEvtGunshot ||
+              event.evtType == Behaviour::kBehvEvtProjectileImpact )
+    {
+        WorldPoint threat;
+        auto* source = nearbyShotSource( event, threat );
+        if ( !source )
+        {
+            return;
+        }
+        if ( event.pPed->type( ) == PedInstance::kPedTypeCriminal &&
+             source->type( ) == PedInstance::kPedTypeCriminal )
+        {
+            return;
+        }
+        // Stress handles this event before us; do not clear its newly set flag.
+        const bool stress =
+            event.pPed->type( ) == PedInstance::kPedTypeCivilian
+                ? g_Ctx.civilianStress( )
+                : event.pPed->type( ) == PedInstance::kPedTypeCriminal && g_Ctx.criminalSurvival( );
+        finish( event.pPed, stress );
+    }
+}
+
+// Start the timed escape from the observed corpse.
+void CorpseReactionComponent::startFlee( PedInstance* ped )
+{
+    phase_ = Flee;
+    phaseMs_ = 5000;
+    const WorldPoint here( ped->position( ) );
+    if ( here.x == center_.x && here.y == center_.y )
+    {
+        ped->setDirection( (ped->id( ) * 37) % 256 );
+    }
+    else
+    {
+        ped->setDirection( here.x - center_.x, here.y - center_.y );
+    }
+    fleeDirection_.clear( );
+    fleeDirection_.bounce = true;
+    ped->setInPanic( true );
+    ped->goToState( PedInstance::pa_smWalking );
+    ped->setSpeedToMax( );
+}
+
+// Choose the next position for the officer's inspection.
+void CorpseReactionComponent::nextPolicePoint( Mission* mission, PedInstance* ped )
+{
+    constexpr int dx[] = { 1, 0, -1 };
+    constexpr int dy[] = { 0, 1, 0 };
+    while ( point_ < 3 )
+    {
+        TilePoint point;
+        auto center = center_;
+        center.convertToTilePoint( &point );
+        point.tx += dx[point_];
+        point.ty += dy[point_];
+        ++point_;
+        if ( point.tx < 0 || point.ty < 0 || point.tx >= mission->mmax_x_ || point.ty >= mission->mmax_y_ )
+        {
+            continue;
+        }
+        if ( ped->initMovementToDestination( mission, point ) && ped->hasDestination( ) )
+        {
+            phase_ = Travel;
+            phaseMs_ = 4000;
+            ped->goToState( PedInstance::pa_smWalking );
+            return;
+        }
+    }
+    finish( ped );
+}
+
+// Advance the pedestrian's reaction to a visible body.
+void CorpseReactionComponent::execute( const Behaviour::BehaviourParam& param )
+{
+    auto* ped = param.pPed;
+    auto* mission = param.pMission;
+    if ( !mission )
+    {
+        return;
+    }
+    if ( phase_ != Idle && (ped->currentAction( ) != savedAction_ || ped->isUsingWeapon( ) ||
+                             ped->isImmunedToPanic( ) || !g_Ctx.corpseReactions( )) )
+    {
+        finish( ped );
+        return;
+    }
+    if ( phase_ == Flee )
+    {
+        if ( param.elapsed >= phaseMs_ )
+        {
+            finish( ped );
+            return;
+        }
+        phaseMs_ -= param.elapsed;
+        ped->setSpeedToMax( );
+        ped->moveToDir( mission, param.elapsed, fleeDirection_ );
+        return;
+    }
+    if ( phase_ == Travel )
+    {
+        phaseMs_ -= std::min( phaseMs_, param.elapsed );
+        ped->doMove( param.elapsed, mission );
+        if ( !ped->hasDestination( ) || !phaseMs_ )
+        {
+            ped->clearDestination( );
+            ped->goToState( PedInstance::pa_smStanding );
+            phase_ = Look;
+            phaseMs_ = 1000;
+            lookMs_ = 0;
+        }
+        return;
+    }
+    if ( phase_ == Look )
+    {
+        lookMs_ += std::min( param.elapsed, phaseMs_ );
+        ped->setDirection( (ped->id( ) * 17 + (lookMs_/250) * 32) % 256 );
+        phaseMs_ -= std::min( phaseMs_, param.elapsed );
+        if ( !phaseMs_ )
+        {
+            if ( ped->type( ) == PedInstance::kPedTypePolice )
+            {
+                nextPolicePoint( mission, ped );
+            }
+            else
+            {
+                startFlee( ped );
+            }
+        }
+        return;
+    }
+    if ( !g_Ctx.corpseReactions( ) || ped->isDead( ) || ped->isImmunedToPanic( ) || ped->isOurAgent( ) ||
+         ped->isInPanic( ) || ped->isUsingWeapon( ) )
+    {
+        return;
+    }
+    if ( ped->type( ) != PedInstance::kPedTypeCivilian && ped->type( ) != PedInstance::kPedTypeCriminal &&
+         ped->type( ) != PedInstance::kPedTypePolice )
+    {
+        return;
+    }
+    auto* current = ped->currentAction( );
+    if ( current && (current != ped->defaultAction( ) || !dynamic_cast<WalkToDirectionAction*>( current )) )
+    {
+        return;
+    }
+    scanMs_ -= std::min( scanMs_, param.elapsed );
+    if ( scanMs_ )
+    {
+        return;
+    }
+    scanMs_ = 500;
+    PedInstance* body = nullptr;
+    double nearest = 769;
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        auto* candidate = mission->ped( i );
+        if ( !candidate->isDead( ) || !candidate->isState( PedInstance::pa_smDead ) ||
+             !candidate->isDrawable( ) || candidate->inVehicle( ) || candidate->tileZ( ) != ped->tileZ( ) ||
+             seen_.contains( candidate->id( ) ) )
+        {
+            continue;
+        }
+        WorldPoint origin( ped->position( ) );
+        WorldPoint destination( candidate->position( ) );
+        double distance = ped->distanceToPosition( destination );
+        if ( distance > 768 || distance >= nearest ||
+             mission->checkBlockedByTile( origin, &destination, false, 768 ) != 1 )
+        {
+            continue;
+        }
+        auto* blocker = mission->checkBlockedByObject( &origin, &destination, &distance, ped );
+        if ( blocker && blocker != candidate )
+        {
+            continue;
+        }
+        nearest = distance;
+        body = candidate;
+    }
+    if ( !body )
+    {
+        return;
+    }
+    // Only a free walk is suspended; authored routes and exclusive actions are untouched.
+    if ( current )
+    {
+        current->execute( 0, mission, ped );
+        current->suspend( ped );
+    }
+    savedAction_ = current;
+    seen_.insert( body->id( ) );
+    center_ = WorldPoint( body->position( ) );
+    point_ = 0;
+    lookMs_ = 0;
+    gunWasSelected_ = ped->selectedWeapon( ) != nullptr;
+    if ( ped->type( ) == PedInstance::kPedTypeCivilian )
+    {
+        startFlee( ped );
+    }
+    else
+    {
+        ped->clearDestination( );
+        ped->goToState( PedInstance::pa_smStanding );
+        if ( ped->type( ) == PedInstance::kPedTypePolice )
+        {
+            ped->selectShootingWeaponWithAmmo( );
+        }
+        phase_ = Look;
+        phaseMs_ = 1000;
+    }
+}
+
 PanicComponent::PanicComponent():
         BehaviourComponent(), scoutTimer_(500) {
     backFromPanic_ = false;
@@ -464,8 +1072,7 @@ void  PanicComponent::runAway(PedInstance *pPed) {
     WorldPoint thisPedLocW(pPed->position());
     WorldPoint otherLocW(pArmedPed_->position());
 
-    pPed->setDirection(otherLocW.x - thisPedLocW.x,
-        otherLocW.y - thisPedLocW.y);
+    pPed->setDirection( thisPedLocW.x - otherLocW.x, thisPedLocW.y - otherLocW.y );
     if (pPed->altAction() == NULL) {
         // Adds the action of running away
         WalkToDirectionAction *pAction =
@@ -487,7 +1094,11 @@ PoliceBehaviourComponent::PoliceBehaviourComponent():
 }
 
 void PoliceBehaviourComponent::execute(const Behaviour::BehaviourParam &param) {
-    if (status_ == kPoliceStatusAlert && scoutTimer_.update(param.elapsed)) {
+    if (status_ == kPoliceStatusEngageAttacker) {
+        if (param.pPed->isCurrentActionOfType(Action::kActTypeHit)) return;
+        if (pTarget_ && pTarget_->isAlive()) followAndShootTarget(param.pPed, pTarget_);
+        else status_ = kPoliceStatusCheckReengageOrDefault;
+    } else if (status_ == kPoliceStatusAlert && scoutTimer_.update(param.elapsed)) {
         findAndEngageNewTarget(param.pMission, param.pPed);
     } else if (status_ == kPoliceStatusCheckReengageOrDefault) {
         // check if there is a nearby enemy
@@ -534,6 +1145,11 @@ void PoliceBehaviourComponent::handleBehaviourEvent(const Behaviour::BehaviourEv
         break;
     case Behaviour::kBehvEvtActionEnded:
         {
+            if (status_ == kPoliceStatusOutOfVehicle && pTarget_ && pTarget_->isAlive()) {
+                // executeAction still owns its next pointer during this callback.
+                status_ = kPoliceStatusEngageAttacker;
+                break;
+            }
             Action::ActionType *pType = static_cast<Action::ActionType *> (event.pCtxt);
             if (*pType == Action::kActTypeWait) {
                 // We are at the end of waiting period so check if we need to engage right now
@@ -554,6 +1170,7 @@ void PoliceBehaviourComponent::handleEjectionFromVehicle(PedInstance *pPed, void
     pPed->destroyAllActions(true);
     pPed->addToDefaultActions(new WalkToDirectionAction());
     PedInstance *pShooter = static_cast<PedInstance *>(pCtxt);
+    pTarget_ = pShooter;
     pPed->setDirectionTowardObject(*pShooter);
     // Add a walk action just to get away from the vehicle so that the ped can shoot
     // without being blocked by the vehicle
@@ -634,6 +1251,48 @@ PlayerHostileBehaviourComponent::PlayerHostileBehaviourComponent():
 }
 
 void PlayerHostileBehaviourComponent::execute(const Behaviour::BehaviourParam &param) {
+    if (retaliationPending_) {
+        // Hit actions own the recoil/damage sequence and must finish first.
+        if (param.pPed->isCurrentActionOfType(Action::kActTypeHit)) return;
+        retaliationPending_ = false;
+        if (param.pMission && param.pPed->isAlive() && !param.pPed->isOurAgent() &&
+            !param.pPed->isPersuaded() && !param.pPed->inVehicle()) {
+            for (size_t i = 0; i < param.pMission->numPeds(); ++i) {
+                auto *attacker = param.pMission->ped(i);
+                if (attacker->id() != attackerId_ || attacker->isDead() || !attacker->isPlayerTeam()) continue;
+                param.pPed->stopShooting();
+                lootPending_ = false;
+                status_ = kHostileStatusFollowAndShoot;
+                followAndShootTarget(param.pPed, attacker, true);
+                return;
+            }
+        }
+    }
+    if (lootPending_) {
+        auto *ped = param.pPed;
+        if (!g_Ctx.agentLoot() || ped->type() != PedInstance::kPedTypeAgent || ped->isOurAgent() ||
+            ped->isPersuaded() || ped->inVehicle()) lootPending_ = false;
+        else if (findPlayerAgent(param.pMission, ped)) lootPending_ = false;
+        else {
+            ped->stopShooting();
+            if (ped->isUsingWeapon() || ped->isCurrentActionOfType(Action::kActTypeHit)) return;
+            auto *loot = new AgentLootAction(lootCenter_);
+            loot->setWarnBehaviour(true);
+            loot->link(new ResetScriptedAction(Action::kActionDefault));
+            ped->addMovementAction(loot, false);
+            status_ = kHostileStatusLoot;
+            pTarget_ = nullptr;
+            lootPending_ = false;
+            return;
+        }
+    }
+    if (status_ == kHostileStatusLoot) {
+        if (auto *target = findPlayerAgent(param.pMission, param.pPed)) {
+            status_ = kHostileStatusFollowAndShoot;
+            followAndShootTarget(param.pPed, target);
+        }
+        return;
+    }
     if (status_ == kHostileStatusDefault) {
         // In this mode, ped is looking for an enemy
         PedInstance *pArmedGuy = findPlayerAgent(param.pMission, param.pPed);
@@ -665,7 +1324,37 @@ void PlayerHostileBehaviourComponent::execute(const Behaviour::BehaviourParam &p
 }
 
 void PlayerHostileBehaviourComponent::handleBehaviourEvent(const Behaviour::BehaviourEvent &event) {
-    if (event.evtType == Behaviour::kBehvEvtActionEnded) {
+    if (event.evtType == Behaviour::kBehvEvtProjectileImpact && event.pPed->isAlive() &&
+        event.pPed->type() == PedInstance::kPedTypeAgent && !event.pPed->isPlayerTeam() && !event.pPed->inVehicle()) {
+        WorldPoint threat;
+        auto *source = nearbyShotSource(event, threat);
+        if (source && source->isAlive() && source->isPlayerTeam()) {
+            attackerId_ = source->id();
+            retaliationPending_ = true;
+        }
+    } else if (event.evtType == Behaviour::kBehvEvtKilledPed && event.pCtxt && g_Ctx.agentLoot() &&
+        event.pPed->type() == PedInstance::kPedTypeAgent && !event.pPed->isOurAgent() &&
+        !event.pPed->isPersuaded() && !event.pPed->inVehicle()) {
+        auto *victim = static_cast<PedInstance *>(event.pCtxt);
+        if (victim->isDead() && (victim->isOurAgent() || attackers_.contains(victim->id()))) {
+            lootPending_ = true;
+            lootCenter_ = WorldPoint(victim->position());
+        }
+    } else if (event.evtType == Behaviour::kBehvEvtHit && event.pCtxt &&
+        event.pPed->type() == PedInstance::kPedTypeAgent && !event.pPed->isOurAgent() &&
+        !event.pPed->isPersuaded() && !event.pPed->inVehicle()) {
+        const auto *damage = static_cast<const DamageToInflict *>(event.pCtxt);
+        if (damage->dvalue <= 0 || !(damage->dtype &
+            (kDmgTypeBullet | kDmgTypeLaser | kDmgTypeBurn | kDmgTypeExplosion)) ||
+            !damage->d_owner || damage->d_owner == event.pPed ||
+            !damage->d_owner->is(MapObject::kNaturePed)) return;
+        auto *attacker = static_cast<PedInstance *>(damage->d_owner);
+        if (attacker->isAlive()) attackers_.insert(attacker->id());
+        if (attacker->isAlive() && attacker->isPlayerTeam()) {
+            attackerId_ = attacker->id();
+            retaliationPending_ = true;
+        }
+    } else if (event.evtType == Behaviour::kBehvEvtActionEnded) {
         // We are at the end of waiting period so check if we need to engage right now
         // of if we can go back to default
         status_ = kHostileStatusCheckForDefault;
@@ -682,12 +1371,13 @@ PedInstance * PlayerHostileBehaviourComponent::findPlayerAgent(Mission *pMission
     return NULL;
 }
 
-void PlayerHostileBehaviourComponent::followAndShootTarget(PedInstance *pPed, PedInstance *pArmedGuy) {
+void PlayerHostileBehaviourComponent::followAndShootTarget(PedInstance *pPed, PedInstance *pArmedGuy, bool retaliating) {
     pTarget_ = pArmedGuy;
 
     // Set new actions
     if (pPed->altAction() == NULL) { // the first time
         WaitBeforeShootingAction *pWarnAction = new WaitBeforeShootingAction(pArmedGuy);
+        pWarnAction->setImmediate(retaliating);
         pPed->addToAltActions(pWarnAction);
         FollowToShootAction* pFollowAction = new FollowToShootAction(pArmedGuy);
         pPed->addToAltActions(pFollowAction);
@@ -701,6 +1391,7 @@ void PlayerHostileBehaviourComponent::followAndShootTarget(PedInstance *pPed, Pe
                 {
                 WaitBeforeShootingAction *pAct = dynamic_cast<WaitBeforeShootingAction *>(pAction);
                 pAct->setTarget(pArmedGuy);
+                pAct->setImmediate( retaliating );
                 }
                 break;
             case Action::kActTypeFollowToShoot:
@@ -721,7 +1412,10 @@ void PlayerHostileBehaviourComponent::followAndShootTarget(PedInstance *pPed, Pe
             pAction = pAction->next();
         }
     }
-    pPed->setCurrentActionWithSource(Action::kActionAlt);
+    if (pPed->isCurrentActionOfType(Action::kActTypeAgentLoot))
+        pPed->addMovementAction(new ResetScriptedAction(Action::kActionAlt), false);
+    else
+        pPed->setCurrentActionWithSource(Action::kActionAlt);
 }
 
 }

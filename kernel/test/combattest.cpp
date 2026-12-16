@@ -1,3 +1,4 @@
+#include "fs-kernel/model/vehicle.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
@@ -66,6 +67,18 @@ protected:
     }
 };
 
+class CombatMission : public fs_knl::Mission
+{
+public:
+    using Mission::Mission;
+
+    // Ground items belong to the fixture even after an inventory exchange.
+    ~CombatMission( )
+    {
+        weaponsOnGround_.clear( );
+    }
+};
+
 struct CombatScene {
     fs_eng::AppContext context;
     fs_eng::AnimationManager animations;
@@ -74,7 +87,7 @@ struct CombatScene {
     fs_eng::TileManager tiles;
     fs_eng::Tile emptyTile{0, false, fs_eng::Tile::kNone, Point2D{}};
     CombatMap map{&tiles, &emptyTile};
-    fs_knl::Mission mission{LevelData::MapInfos{}, &map};
+    CombatMission mission{LevelData::MapInfos{}, &map};
 
     CombatScene() {
         context.setFlyingBullets(false); // Legacy hitscan fixture; P61 cases enable flight explicitly.
@@ -800,4 +813,1112 @@ TEST_CASE("Recorded hostile projectile stays hostile after weapon transfer", "[k
     REQUIRE(player->currentAction() != nullptr);
     weapon.setOwner(nullptr);
     REQUIRE_NOTHROW(fs_knl::Explosion::createExplosion(&scene.mission, &weapon, location, 256, 2, false));
+}
+
+TEST_CASE( "Civilian gunshot stress runs away and expires in simulation time", "[kernel][P91]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* source = scene.add( 1, true, 2, 3 );
+    auto* civilian = scene.add( 2, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    civilian->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    civilian->addToDefaultActions( new fs_knl::WalkToDirectionAction( ) );
+    civilian->addToDefaultActions( new fs_knl::ResetScriptedAction( fs_knl::Action::kActionDefault ) );
+    const int walkingSpeed = civilian->movementSpeedLimit( );
+    civilian->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtWeaponOut, source );
+    REQUIRE_FALSE( civilian->isInPanic( ) ); // A shot, not the weapon-selection event.
+    civilian->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, source );
+    REQUIRE( civilian->isInPanic( ) );
+    REQUIRE( civilian->movementSpeedLimit( ) == walkingSpeed * 5 / 2 );
+    const fs_knl::WorldPoint before( civilian->position( ) );
+    for ( int frame = 0; frame < 6; ++frame )
+    {
+        civilian->executeAction( 33, &scene.mission );
+    }
+    const fs_knl::WorldPoint after( civilian->position( ) );
+    REQUIRE( after.x > before.x );
+    REQUIRE( after.y == before.y );
+    REQUIRE( civilian->speed( ) == walkingSpeed * 5 / 2 );
+    civilian->behaviour( ).execute( 9999, &scene.mission );
+    REQUIRE( civilian->isInPanic( ) );
+    for ( int frame = 0; frame < 20; ++frame )
+    {
+        civilian->behaviour( ).execute( 0, &scene.mission );
+    }
+    REQUIRE( civilian->isInPanic( ) ); // No simulation time passes during a pause.
+    SECTION( "expires" )
+    {
+        civilian->behaviour( ).execute( 1, &scene.mission );
+    }
+    SECTION( "new shot renews stress and replaces remembered origin" )
+    {
+        source->setPosition( 5, 3, 1, 128, 128, 0 );
+        civilian->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, source );
+        REQUIRE( civilian->direction( ) == 192 );
+        source->setHealth( 0 ); // Neither death nor later movement invalidates a stored position.
+        civilian->behaviour( ).execute( 9999, &scene.mission );
+        REQUIRE( civilian->isInPanic( ) );
+        civilian->behaviour( ).execute( 1, &scene.mission );
+    }
+    REQUIRE_FALSE( civilian->isInPanic( ) );
+    REQUIRE( civilian->movementSpeedLimit( ) == walkingSpeed );
+    civilian->executeAction( 0, &scene.mission ); // Consume the source-switch action.
+    REQUIRE( civilian->isCurrentActionFromSource( fs_knl::Action::kActionDefault ) );
+    civilian->executeAction( 33, &scene.mission );
+    REQUIRE( civilian->speed( ) == walkingSpeed );
+}
+
+TEST_CASE( "Actual shots notify nearby civilians but not immune or distant civilians", "[kernel][P91]" )
+{
+    CombatScene scene;
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::WeaponInstance gun( &pistol, 1, nullptr );
+    auto* shooter = scene.add( 1, true, 1, 1 );
+    auto* nearby = scene.add( 2, false, 2, 2, fs_knl::PedInstance::kPedTypeCivilian );
+    auto* immune = scene.add( 3, false, 2, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    auto* distant = scene.add( 4, false, 6, 6, fs_knl::PedInstance::kPedTypeCivilian );
+    auto* persuaded = scene.add( 5, false, 2, 4, fs_knl::PedInstance::kPedTypeCivilian );
+    for ( auto* ped : { nearby, immune, distant, persuaded } )
+    {
+        ped->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    }
+    immune->setPanicImmuned( );
+    persuaded->persuadedForTest( shooter );
+    gun.setOwner( shooter );
+    shooter->addWeapon( &gun );
+    shooter->selectWeapon( &gun );
+    fs_knl::WorldPoint aim;
+    aim.x = 1024;
+    aim.y = 384;
+    aim.z = 128;
+    REQUIRE( shooter->addActionShootAt( aim ) == fs_knl::ShootAction::kShootActionSingleShoot );
+    shooter->executeUseWeaponAction( 1, &scene.mission );
+    REQUIRE( nearby->isInPanic( ) );
+    REQUIRE_FALSE( immune->isInPanic( ) );
+    REQUIRE_FALSE( distant->isInPanic( ) );
+    REQUIRE_FALSE( persuaded->isInPanic( ) );
+    nearby->setPanicImmuned( );
+    nearby->behaviour( ).execute( 1, &scene.mission );
+    REQUIRE_FALSE( nearby->isInPanic( ) );
+}
+
+TEST_CASE( "Civilian stress keeps moving beyond the first flee segment", "[kernel][P91]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* source = scene.add( 1, true, 1, 3 );
+    auto* civilian = scene.add( 2, false, 2, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    civilian->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    civilian->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, source );
+    const int initialX = fs_knl::WorldPoint( civilian->position( ) ).x;
+    for ( int frame = 0; frame < 90; ++frame )
+    {
+        civilian->behaviour( ).execute( 33, &scene.mission );
+        civilian->executeAction( 33, &scene.mission );
+    }
+    REQUIRE( civilian->isInPanic( ) );
+    REQUIRE( fs_knl::WorldPoint( civilian->position( ) ).x > initialX + 500 );
+    REQUIRE( civilian->direction( ) == 64 );
+}
+
+TEST_CASE( "Legacy weapon panic also moves away from the armed person", "[kernel][P91]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* source = scene.add( 1, true, 2, 3 );
+    auto* civilian = scene.add( 2, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    civilian->behaviour( ).addComponent( new fs_knl::PanicComponent( ) );
+    scene.mission.addArmedPed( source );
+    civilian->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtWeaponOut, source );
+    civilian->behaviour( ).execute( 501, &scene.mission ); // Legacy Timer uses a strict > threshold.
+    const int initialX = fs_knl::WorldPoint( civilian->position( ) ).x;
+    civilian->executeAction( 33, &scene.mission );
+    REQUIRE( fs_knl::WorldPoint( civilian->position( ) ).x > initialX );
+    REQUIRE_FALSE( civilian->isInPanic( ) ); // Retains the previous speed in fallback mode.
+}
+
+TEST_CASE( "Criminals collect encountered guns in calm and danger with eligibility checks", "[kernel][P93]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    auto* gangster = scene.add( 1, false, 3, 3, fs_knl::PedInstance::kPedTypeCriminal );
+    auto* source = scene.add( 2, true, 2, 3 );
+    gangster->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    gangster->behaviour( ).addComponent( new fs_knl::CriminalSurvivalComponent( ) );
+    const int mode = GENERATE( 0, 1, 2, 3, 4, 5, 6, 7, 8 );
+    auto storage = std::make_unique<fs_knl::WeaponInstance>( &pistol, 10, &scene.map, mode == 2 ? 0 : 13 );
+    auto* gun = storage.get( );
+    gun->setPosition( 3, 3, mode == 3 ? 2 : 1, 160, 128, 0 );
+    if ( mode == 4 )
+    {
+        gun->setPosition( 5, 3, 1, 128, 128, 0 );
+    }
+    if ( mode == 6 )
+    {
+        gun->setOwner( source );
+    }
+    if ( mode == 7 )
+    {
+        gangster->setPanicImmuned( );
+    }
+    if ( mode == 8 )
+    {
+        gangster->persuadedForTest( source );
+    }
+    scene.mission.addWeaponToGround( gun );
+    std::vector<std::unique_ptr<fs_knl::WeaponInstance>> held;
+    if ( mode == 5 )
+    {
+        for ( int i = 0; i < 8; ++i )
+        {
+            held.push_back( std::make_unique<fs_knl::WeaponInstance>(
+                &pistol, static_cast<uint16_t>( 20 + i ), &scene.map, 13 ) );
+            gangster->addWeapon( held.back( ).get( ) );
+        }
+    }
+    if ( mode == 1 )
+    {
+        gangster->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, source );
+    }
+    auto* route = gangster->currentAction( );
+    gangster->behaviour( ).execute( 1, &scene.mission );
+    REQUIRE( gangster->currentAction( ) == route ); // No detour or replacement of the escape route.
+    REQUIRE( (gun->owner( ) == gangster) ==
+             (mode == 0 || mode == 1 || mode == 2) ); // P99 also permits empty loot.
+    REQUIRE( scene.mission.numWeaponsOnGround( ) == ((mode == 0 || mode == 1 || mode == 2) ? 0 : 1) );
+    if ( mode == 0 || mode == 1 )
+    {
+        REQUIRE( gangster->selectedWeapon( ) == gun );
+    }
+}
+
+TEST_CASE( "Two criminals cannot collect the same encountered gun", "[kernel][P93]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    auto* first = scene.add( 1, false, 3, 3, fs_knl::PedInstance::kPedTypeCriminal );
+    auto* second = scene.add( 2, false, 3, 3, fs_knl::PedInstance::kPedTypeCriminal );
+    auto storage = std::make_unique<fs_knl::WeaponInstance>( &pistol, 10, &scene.map, 13 );
+    auto* gun = storage.get( );
+    gun->setPosition( first->position( ) );
+    scene.mission.addWeaponToGround( gun );
+    for ( auto* ped : { first, second } )
+    {
+        ped->behaviour( ).addComponent( new fs_knl::CriminalSurvivalComponent( ) );
+        ped->behaviour( ).execute( 1, &scene.mission );
+    }
+    REQUIRE( gun->owner( ) == first );
+    REQUIRE( first->numWeapons( ) == 1 );
+    REQUIRE( second->numWeapons( ) == 0 );
+}
+
+TEST_CASE( "Criminal return fire leaves the escape moving away from the shooter", "[kernel][P93]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::WeaponInstance enemyGun( &pistol, 10, &scene.map, 13 );
+    auto* source = scene.add( 1, true, 2, 3 );
+    auto* gangster = scene.add( 2, false, 3, 3, fs_knl::PedInstance::kPedTypeCriminal );
+    gangster->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    gangster->behaviour( ).addComponent( new fs_knl::CriminalSurvivalComponent( ) );
+    auto storage = std::make_unique<fs_knl::WeaponInstance>( &pistol, 11, &scene.map, 13 );
+    auto* gun = storage.get( );
+    gun->setPosition( gangster->position( ) );
+    scene.mission.addWeaponToGround( gun );
+    enemyGun.setOwner( source );
+    source->addWeapon( &enemyGun );
+    source->selectWeapon( &enemyGun );
+    fs_knl::WorldPoint aim( source->position( ) );
+    aim.y += 512;
+    REQUIRE( source->addActionShootAt( aim ) == fs_knl::ShootAction::kShootActionSingleShoot );
+    source->executeUseWeaponAction( 1, &scene.mission );
+    REQUIRE( gangster->isInPanic( ) );
+    gangster->behaviour( ).execute( 200, &scene.mission );
+    REQUIRE( gangster->selectedWeapon( ) == gun );
+    gangster->executeAction( 33, &scene.mission );
+    const int before = fs_knl::WorldPoint( gangster->position( ) ).x;
+    gangster->executeUseWeaponAction( 33, &scene.mission );
+    REQUIRE( gun->ammoRemaining( ) == 12 );
+    REQUIRE( gangster->direction( ) == 64 );
+    REQUIRE_FALSE( gangster->currentAction( )->isSuspended( ) );
+    for ( int i = 0; i < 5; ++i )
+    {
+        gangster->executeAction( 33, &scene.mission );
+    }
+    REQUIRE( fs_knl::WorldPoint( gangster->position( ) ).x > before );
+    gangster->behaviour( ).execute( 10000, &scene.mission );
+    REQUIRE_FALSE( gangster->isInPanic( ) );
+    REQUIRE_FALSE( gangster->isUsingWeapon( ) );
+}
+
+TEST_CASE( "Criminal defence requires a noncriminal shooter and a clear fire line", "[kernel][P93]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::WeaponInstance gun( &pistol, 10, &scene.map, 13 );
+    const bool friendly = GENERATE( false, true );
+    auto* source =
+        scene.add( 1, false, 1, 3,
+                   friendly ? fs_knl::PedInstance::kPedTypeCriminal : fs_knl::PedInstance::kPedTypeAgent );
+    auto* gangster = scene.add( 2, false, 4, 3, fs_knl::PedInstance::kPedTypeCriminal );
+    gangster->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    gangster->behaviour( ).addComponent( new fs_knl::CriminalSurvivalComponent( ) );
+    gun.setOwner( gangster );
+    gangster->addWeapon( &gun );
+    gangster->selectWeapon( &gun );
+    scene.mission.mtsurfaces_[2 + 3 * 8 + 64] = 0x0f;
+    gangster->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, source );
+    gangster->behaviour( ).execute( 200, &scene.mission );
+    REQUIRE( gangster->isInPanic( ) == !friendly );
+    REQUIRE_FALSE( gangster->isUsingWeapon( ) );
+    REQUIRE( gun.ammoRemaining( ) == 13 );
+}
+
+TEST_CASE( "Long range hit makes an enemy agent pursue the actual shooter after recoil", "[kernel][P94]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    scene.context.setExperimentalIPA( false );
+    auto config = weaponConfig( );
+    fs_knl::Weapon rifle( fs_knl::Weapon::LongRange, config );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::WeaponInstance sniperGun( &rifle, 10, &scene.map, 13 );
+    fs_knl::WeaponInstance enemyGun( &pistol, 11, &scene.map, 13 );
+    auto* shooter = scene.add( 1, true, 1, 1 );
+    auto* enemy = scene.add( 2, false, 6, 6 );
+    enemy->behaviour( ).addComponent( new fs_knl::PlayerHostileBehaviourComponent( ) );
+    scene.mission.getSquad( )->setMember( 0, shooter );
+    enemyGun.setOwner( enemy );
+    enemy->addWeapon( &enemyGun );
+    enemy->behaviour( ).execute( 33, &scene.mission );
+    REQUIRE( enemy->currentAction( ) == nullptr ); // Beyond normal scouting distance.
+    REQUIRE_FALSE( enemy->isCloseTo( shooter, 1500 ) );
+    SECTION( "closer squad member must not replace the attacker" )
+    {
+        auto* decoy = scene.add( 3, true, 5, 6 );
+        scene.mission.getSquad( )->setMember( 0, decoy );
+        scene.mission.getSquad( )->setMember( 1, shooter );
+    }
+    sniperGun.setOwner( shooter );
+    shooter->addWeapon( &sniperGun );
+    shooter->selectWeapon( &sniperGun );
+    REQUIRE( shooter->addActionShootAt( fs_knl::WorldPoint( enemy->position( ) ) ) ==
+             fs_knl::ShootAction::kShootActionSingleShoot );
+    shooter->executeUseWeaponAction( 1, &scene.mission );
+    REQUIRE( enemy->isCurrentActionOfType( fs_knl::Action::kActTypeHit ) );
+    enemy->behaviour( ).execute( 33, &scene.mission );
+    REQUIRE( enemy->altAction( ) == nullptr ); // Recoil/damage cannot be skipped by AI.
+    enemy->executeAction( 1, &scene.mission );
+    enemy->advance( 334 );
+    enemy->executeAction( 1, &scene.mission );
+    REQUIRE( enemy->health( ) == 100 - rifle.damagePerShot( ) );
+    const fs_knl::WorldPoint before( enemy->position( ) );
+    enemy->behaviour( ).execute( 33, &scene.mission );
+    enemy->executeAction( 33, &scene.mission );
+    const fs_knl::WorldPoint after( enemy->position( ) );
+    REQUIRE( after.x < before.x );
+    REQUIRE( after.y < before.y );
+    REQUIRE( enemy->isCurrentActionOfType( fs_knl::Action::kActTypeFollowToShoot ) );
+    REQUIRE( enemy->selectedWeapon( ) == &enemyGun );
+    for ( int i = 0; i < 5; ++i )
+    {
+        enemy->behaviour( ).execute( 33, &scene.mission );
+        enemy->executeAction( 33, &scene.mission );
+    }
+    REQUIRE( fs_knl::WorldPoint( enemy->position( ) ).x < after.x );
+}
+
+TEST_CASE( "Retaliation ignores dead attackers, missing sources and noncombat hits", "[kernel][P94]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::WeaponInstance gun( &pistol, 10, &scene.map, 13 );
+    auto* shooter = scene.add( 1, true, 1, 1 );
+    auto* enemy = scene.add( 2, false, 6, 6 );
+    enemy->behaviour( ).addComponent( new fs_knl::PlayerHostileBehaviourComponent( ) );
+    gun.setOwner( enemy );
+    enemy->addWeapon( &gun );
+    fs_knl::DamageToInflict damage{ };
+    damage.dtype = fs_knl::kDmgTypeBullet;
+    damage.dvalue = 1;
+    damage.d_owner = shooter;
+    const int mode = GENERATE( 0, 1, 2, 3, 4, 5 );
+    if ( mode == 0 )
+    {
+        damage.d_owner = nullptr;
+    }
+    if ( mode == 1 )
+    {
+        shooter->setHealth( 0 );
+    }
+    if ( mode == 2 )
+    {
+        damage.dtype = fs_knl::kDmgTypePersuasion;
+    }
+    if ( mode == 3 )
+    {
+        damage.d_owner = enemy;
+    }
+    if ( mode == 4 )
+    {
+        damage.dvalue = 0;
+    }
+    enemy->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtHit, &damage );
+    if ( mode == 5 )
+    {
+        shooter->setHealth( 0 );
+    } // Dies during recoil, before AI consumes the attacker ID.
+    enemy->behaviour( ).execute( 33, &scene.mission );
+    REQUIRE( enemy->altAction( ) == nullptr );
+    REQUIRE( enemy->currentAction( ) == nullptr );
+}
+
+TEST_CASE( "Player agents, persuaded agents and guards do not acquire the new pursuit", "[kernel][P94]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* shooter = scene.add( 1, true, 1, 1 );
+    const int kind = GENERATE( 0, 1, 2 );
+    auto* victim =
+        scene.add( 2, kind == 0, 6, 6,
+                   kind == 2 ? fs_knl::PedInstance::kPedTypeGuard : fs_knl::PedInstance::kPedTypeAgent );
+    victim->behaviour( ).addComponent( new fs_knl::PlayerHostileBehaviourComponent( ) );
+    if ( kind == 1 )
+    {
+        victim->persuadedForTest( shooter );
+    }
+    fs_knl::DamageToInflict damage{ };
+    damage.dtype = fs_knl::kDmgTypeBullet;
+    damage.dvalue = 1;
+    damage.d_owner = shooter;
+    victim->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtHit, &damage );
+    victim->behaviour( ).execute( 33, &scene.mission );
+    REQUIRE( victim->altAction( ) == nullptr );
+}
+
+TEST_CASE( "Civilian flees a visible corpse for five seconds and remembers it", "[kernel][P99]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* body = scene.add( 10, false, 2, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    body->setHealth( 0 );
+    body->switchActionStateTo( fs_knl::PedInstance::pa_smDead );
+    auto* ped = scene.add( 11, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    ped->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    ped->behaviour( ).addComponent( new fs_knl::CorpseReactionComponent( ) );
+    auto* walk = new fs_knl::WalkToDirectionAction( );
+    ped->addToDefaultActions( walk );
+    ped->addMovementAction( walk, false );
+    ped->behaviour( ).execute( 1, &scene.mission );
+    REQUIRE( ped->isInPanic( ) );
+    REQUIRE( walk->isSuspended( ) );
+    REQUIRE( ped->direction( ) == 64 );
+    const auto before = fs_knl::WorldPoint( ped->position( ) );
+    ped->behaviour( ).execute( 100, &scene.mission );
+    ped->executeAction( 100, &scene.mission );
+    REQUIRE( fs_knl::WorldPoint( ped->position( ) ).x > before.x );
+    for ( int i = 0; i < 10; ++i )
+    {
+        ped->behaviour( ).execute( 0, &scene.mission );
+    }
+    REQUIRE( ped->isInPanic( ) );
+    SECTION( "expires and does not repeat for the same corpse" )
+    {
+        ped->behaviour( ).execute( 4900, &scene.mission );
+        REQUIRE_FALSE( ped->isInPanic( ) );
+        ped->executeAction( 0, &scene.mission );
+        REQUIRE_FALSE( walk->isSuspended( ) );
+        ped->behaviour( ).execute( 501, &scene.mission );
+        REQUIRE_FALSE( ped->isInPanic( ) );
+    }
+    SECTION( "gunfire takes over with its full ten second stress" )
+    {
+        auto* shooter = scene.add( 12, true, 2, 4 );
+        ped->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, shooter );
+        ped->behaviour( ).execute( 5000, &scene.mission );
+        REQUIRE( ped->isInPanic( ) );
+        ped->behaviour( ).execute( 5000, &scene.mission );
+        REQUIRE_FALSE( ped->isInPanic( ) );
+    }
+}
+
+TEST_CASE( "Corpse detection respects walls, floors, visibility, scripts and its switch", "[kernel][P99]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* body = scene.add( 10, false, 1, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    body->setHealth( 0 );
+    body->switchActionStateTo( fs_knl::PedInstance::pa_smDead );
+    auto* ped = scene.add( 11, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    ped->behaviour( ).addComponent( new fs_knl::CorpseReactionComponent( ) );
+    const int mode = GENERATE( 0, 1, 2, 3, 4, 5, 6, 7 );
+    if ( mode == 0 )
+    {
+        scene.mission.mtsurfaces_[2 + 3 * 8 + 64] = 0x0f;
+    }
+    if ( mode == 1 )
+    {
+        body->setPosition( 1, 3, 2, 128, 128, 0 );
+    }
+    if ( mode == 2 )
+    {
+        body->setDrawable( false );
+    }
+    if ( mode == 3 )
+    {
+        body->setHealth( 100 );
+    }
+    if ( mode == 4 )
+    {
+        scene.context.setCorpseReactions( false );
+    }
+    if ( mode == 5 )
+    {
+        ped->setPanicImmuned( );
+    }
+    if ( mode == 6 )
+    {
+        auto* script = new fs_knl::WaitAction( fs_knl::WaitAction::kWaitTime, 2000 );
+        ped->addToDefaultActions( script );
+        ped->addMovementAction( script, false );
+    }
+    if ( mode == 7 )
+    {
+        auto* owner = scene.add( 12, true, 3, 4 );
+        ped->persuadedForTest( owner );
+    }
+    ped->behaviour( ).execute( 501, &scene.mission );
+    REQUIRE_FALSE( ped->isInPanic( ) );
+}
+
+TEST_CASE( "Criminal looks, collects an encountered gun, then flees from the corpse", "[kernel][P99]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::Weapon scanner( fs_knl::Weapon::Scanner, config );
+    const bool device = GENERATE( false, true );
+    auto storage = std::make_unique<fs_knl::WeaponInstance>( device ? &scanner : &pistol, 20, &scene.map,
+                                                             device ? -1 : 13 );
+    auto* gun = storage.get( );
+    auto* body = scene.add( 10, false, 2, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    body->setHealth( 0 );
+    body->switchActionStateTo( fs_knl::PedInstance::pa_smDead );
+    auto* ped = scene.add( 11, false, 3, 3, fs_knl::PedInstance::kPedTypeCriminal );
+    gun->setPosition( ped->position( ) );
+    scene.mission.addWeaponToGround( gun );
+    ped->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    ped->behaviour( ).addComponent( new fs_knl::CriminalSurvivalComponent( ) );
+    ped->behaviour( ).addComponent( new fs_knl::CorpseReactionComponent( ) );
+    ped->behaviour( ).execute( 1, &scene.mission );
+    REQUIRE( gun->owner( ) == ped );
+    REQUIRE_FALSE( ped->isMoving( ) );
+    const auto direction = ped->direction( );
+    ped->behaviour( ).execute( 250, &scene.mission );
+    REQUIRE( ped->direction( ) != direction );
+    REQUIRE_FALSE( ped->isInPanic( ) );
+    ped->behaviour( ).execute( 750, &scene.mission );
+    REQUIRE( ped->isInPanic( ) );
+    REQUIRE( ped->direction( ) == 64 );
+    const auto before = fs_knl::WorldPoint( ped->position( ) );
+    ped->behaviour( ).execute( 100, &scene.mission );
+    REQUIRE( fs_knl::WorldPoint( ped->position( ) ).x > before.x );
+    REQUIRE_FALSE( ped->isUsingWeapon( ) );
+}
+
+TEST_CASE( "Police investigate several points with a gun and can be interrupted by combat", "[kernel][P99]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::WeaponInstance gun( &pistol, 20, &scene.map, 13 );
+    auto* body = scene.add( 10, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    body->setHealth( 0 );
+    body->switchActionStateTo( fs_knl::PedInstance::pa_smDead );
+    auto* ped = scene.add( 11, false, 3, 4, fs_knl::PedInstance::kPedTypePolice );
+    gun.setOwner( ped );
+    ped->addWeapon( &gun );
+    ped->behaviour( ).addComponent( new fs_knl::PoliceBehaviourComponent( ) );
+    ped->behaviour( ).addComponent( new fs_knl::CorpseReactionComponent( ) );
+    ped->behaviour( ).execute( 1, &scene.mission );
+    REQUIRE( ped->selectedWeapon( ) == &gun );
+    REQUIRE_FALSE( ped->isMoving( ) );
+    SECTION( "patrol finishes and does not restart for this corpse" )
+    {
+        const auto initial = ped->position( );
+        ped->behaviour( ).execute( 1000, &scene.mission );
+        REQUIRE( ped->hasDestination( ) );
+        bool moved = false;
+        for ( int i = 0; i < 220; ++i )
+        {
+            ped->behaviour( ).execute( 100, &scene.mission );
+            if ( !ped->sameTile( initial ) )
+            {
+                moved = true;
+            }
+        }
+        REQUIRE( moved );
+        REQUIRE_FALSE( ped->hasDestination( ) );
+        REQUIRE( ped->selectedWeapon( ) == nullptr );
+        ped->behaviour( ).execute( 501, &scene.mission );
+        REQUIRE( ped->selectedWeapon( ) == nullptr );
+    }
+    SECTION( "an armed suspect takes priority" )
+    {
+        auto* suspect = scene.add( 12, true, 4, 4 );
+        scene.mission.addArmedPed( suspect );
+        ped->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtWeaponOut, suspect );
+        ped->behaviour( ).execute( 201, &scene.mission );
+        REQUIRE( ped->altAction( ) != nullptr );
+    }
+}
+
+TEST_CASE( "Agent loot exchanges only useful loaded guns within final carrying capacity", "[kernel][P100]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    const int mode = GENERATE( 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 );
+    if ( mode == 6 )
+    {
+        config.add( "weapon.4.weight", 6 );
+    }
+    if ( mode == 7 )
+    {
+        config.add( "weapon.1.weight", 4 );
+        config.add( "weapon.4.weight", 5 );
+    }
+    if ( mode == 8 )
+    {
+        config.add( "weapon.1.weight", 4 );
+        config.add( "weapon.4.weight", 3 );
+        config.add( "weapon.9.weight", 2 );
+    }
+    if ( mode == 9 )
+    {
+        config.add( "weapon.9.weight", 0 );
+    }
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::Weapon uzi( fs_knl::Weapon::Uzi, config );
+    fs_knl::Weapon laser( fs_knl::Weapon::Laser, config );
+    fs_knl::Weapon scanner( fs_knl::Weapon::Scanner, config );
+    auto* ped = scene.add( 1, false, 2, 3 );
+    const bool heldUzi = mode == 3 || mode == 4 || mode == 5;
+    const bool pistolLoot = mode == 1 || mode == 2 || mode == 12 || heldUzi;
+    fs_knl::WeaponInstance held( heldUzi ? &uzi : &pistol, 10, &scene.map,
+                                 (mode == 4 || mode == 5) ? 0 : 3 );
+    held.setOwner( ped );
+    ped->addWeapon( &held );
+    ped->selectWeapon( &held );
+    std::vector<std::unique_ptr<fs_knl::WeaponInstance>> extra;
+    if ( mode == 5 || mode == 8 || mode == 9 || mode == 12 )
+    {
+        for ( int i = 0; i < (mode == 9 ? 7 : 1); ++i )
+        {
+            extra.push_back( std::make_unique<fs_knl::WeaponInstance>( mode == 5    ? &laser
+                                                                       : mode == 12 ? &pistol
+                                                                                    : &scanner,
+                                                                       static_cast<uint16_t>( 30 + i ),
+                                                                       &scene.map, mode == 12 ? 1 : -1 ) );
+            extra.back( )->setOwner( ped );
+            ped->addWeapon( extra.back( ).get( ) );
+        }
+    }
+    auto storage = std::make_unique<fs_knl::WeaponInstance>( pistolLoot ? &pistol : &uzi, 20, &scene.map,
+                                                             mode == 2    ? 2
+                                                             : mode == 10 ? 0
+                                                                          : 13 );
+    auto* gun = storage.get( );
+    gun->setPosition( 4, 3, 1, 128, 128, 0 );
+    scene.mission.addWeaponToGround( gun );
+    auto* owner = scene.add( 2, false, 6, 6, fs_knl::PedInstance::kPedTypeCivilian );
+    if ( mode == 11 )
+    {
+        gun->setOwner( owner );
+    }
+    fs_knl::AgentLootAction loot( fs_knl::WorldPoint( gun->position( ) ) );
+    const auto before = ped->position( );
+    loot.execute( 999, &scene.mission, ped );
+    REQUIRE( ped->samePosition( gun ) == false );
+    REQUIRE( ped->position( ).equals( before ) );
+    loot.execute( 0, &scene.mission, ped );
+    REQUIRE_FALSE( loot.isFinished( ) );
+    for ( int i = 0; i < 400 && !loot.isFinished( ); ++i )
+    {
+        loot.execute( 33, &scene.mission, ped );
+    }
+    const bool accepted =
+        mode == 0 || mode == 1 || mode == 4 || mode == 7 || mode == 8 || mode == 9 || mode == 12;
+    CAPTURE( mode );
+    REQUIRE( (gun->owner( ) == ped) == accepted );
+    if ( accepted )
+    {
+        REQUIRE( held.owner( ) == nullptr );
+        REQUIRE( ped->getInventoryWeight( ) <= ped->getMaxWeight( ) );
+        REQUIRE( ped->selectedWeapon( ) == gun );
+        REQUIRE( ped->numWeapons( ) == 1 + extra.size( ) );
+        // Stack-owned old weapon is now ground loot; remove it before scene teardown.
+        scene.mission.removeWeaponOnGround( &held );
+    }
+    else
+    {
+        REQUIRE( held.owner( ) == ped );
+    }
+}
+
+TEST_CASE( "Agent loot abandons an item taken by another NPC without losing its own gun", "[kernel][P100]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto config = weaponConfig( );
+    fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+    fs_knl::Weapon uzi( fs_knl::Weapon::Uzi, config );
+    auto* ped = scene.add( 1, false, 2, 3 );
+    auto* other = scene.add( 2, false, 4, 4, fs_knl::PedInstance::kPedTypeCriminal );
+    fs_knl::WeaponInstance held( &pistol, 10, &scene.map, 13 );
+    held.setOwner( ped );
+    ped->addWeapon( &held );
+    auto storage = std::make_unique<fs_knl::WeaponInstance>( &uzi, 20, &scene.map, 13 );
+    auto* gun = storage.get( );
+    gun->setPosition( 4, 3, 1, 128, 128, 0 );
+    scene.mission.addWeaponToGround( gun );
+    fs_knl::AgentLootAction loot( fs_knl::WorldPoint( gun->position( ) ) );
+    loot.execute( 1000, &scene.mission, ped );
+    REQUIRE_FALSE( loot.isFinished( ) );
+    scene.mission.removeWeaponOnGround( gun );
+    gun->setOwner( other );
+    other->addWeapon( gun );
+    loot.execute( 33, &scene.mission, ped );
+    REQUIRE( loot.isFinished( ) );
+    REQUIRE( held.owner( ) == ped );
+    REQUIRE( ped->numWeapons( ) == 1 );
+}
+
+TEST_CASE( "Only an enemy agent's own eligible kill starts looting and combat interrupts it",
+           "[kernel][P100]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    const int mode = GENERATE( 0, 1, 2, 3, 4, 5 );
+    auto* killer = scene.add( 1, mode == 4, 2, 3 );
+    auto* victim = scene.add( 2, mode != 1 && mode != 2, 4, 3,
+                              mode == 1 || mode == 2 ? fs_knl::PedInstance::kPedTypeGuard
+                                                     : fs_knl::PedInstance::kPedTypeAgent );
+    killer->behaviour( ).addComponent( new fs_knl::PlayerHostileBehaviourComponent( ) );
+    if ( mode == 3 )
+    {
+        scene.context.setAgentLoot( false );
+    }
+    if ( mode == 2 )
+    {
+        fs_knl::DamageToInflict hit{ };
+        hit.dvalue = 1;
+        hit.dtype = fs_knl::kDmgTypeBullet;
+        hit.d_owner = victim;
+        killer->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtHit, &hit );
+    }
+    victim->setHealth( 0 );
+    victim->switchActionStateTo( fs_knl::PedInstance::pa_smDead );
+    if ( mode != 5 )
+    {
+        killer->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtKilledPed, victim );
+    }
+    killer->behaviour( ).execute( 1, &scene.mission );
+    const bool expected = mode == 0 || mode == 2;
+    REQUIRE( killer->isCurrentActionOfType( fs_knl::Action::kActTypeAgentLoot ) == expected );
+    if ( expected )
+    {
+        auto* threat = scene.add( 3, true, 2, 4 );
+        scene.mission.getSquad( )->setMember( 0, threat );
+        killer->behaviour( ).execute( 33, &scene.mission );
+        REQUIRE_FALSE( killer->isCurrentActionOfType( fs_knl::Action::kActTypeAgentLoot ) );
+        REQUIRE( killer->altAction( ) != nullptr );
+    }
+}
+
+TEST_CASE( "NPC flee speed is tunable during gunshot and corpse escape without affecting police",
+           "[kernel][P91][P99]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    const bool corpse = GENERATE( false, true );
+    auto* source = scene.add( 1, false, 2, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    auto* civilian = scene.add( 2, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    auto* police = scene.add( 3, false, 6, 6, fs_knl::PedInstance::kPedTypePolice );
+    const int normal = civilian->movementSpeedLimit( );
+    const int policeNormal = police->movementSpeedLimit( );
+    civilian->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    if ( corpse )
+    {
+        source->setHealth( 0 );
+        source->switchActionStateTo( fs_knl::PedInstance::pa_smDead );
+        civilian->behaviour( ).addComponent( new fs_knl::CorpseReactionComponent( ) );
+        civilian->behaviour( ).execute( 0, &scene.mission );
+    }
+    else
+    {
+        civilian->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtGunshot, source );
+        civilian->executeAction( 0, &scene.mission );
+    }
+    REQUIRE( civilian->speed( ) == normal * 5 / 2 );
+    for ( int percent : { 300, 175, 100 } )
+    {
+        scene.context.setNpcFleeSpeed( percent );
+        const fs_knl::WorldPoint before( civilian->position( ) );
+        civilian->behaviour( ).execute( 100, &scene.mission );
+        if ( !corpse )
+        {
+            civilian->executeAction( 100, &scene.mission );
+        }
+        REQUIRE( civilian->speed( ) == normal * percent / 100 );
+        REQUIRE( fs_knl::WorldPoint( civilian->position( ) ).x > before.x );
+        REQUIRE( police->movementSpeedLimit( ) == policeNormal );
+    }
+    scene.context.setNpcFleeSpeed( -50 );
+    REQUIRE( scene.context.npcFleeSpeed( ) == 100 );
+    scene.context.setNpcFleeSpeed( 900 );
+    REQUIRE( scene.context.npcFleeSpeed( ) == 500 );
+}
+
+TEST_CASE( "Nearby bullet impact alerts NPCs despite a distant shooter", "[kernel][P114]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    const bool flying = GENERATE( false, true );
+    const bool nearby = GENERATE( false, true );
+    const bool civilian = GENERATE( false, true );
+    scene.context.setFlyingBullets( flying );
+    auto config = weaponConfig( );
+    fs_knl::Weapon rifle( fs_knl::Weapon::LongRange, config );
+    fs_knl::WeaponInstance gun( &rifle, 10, &scene.map, 10 );
+    auto* source = scene.add( 1, true, 1, 1 );
+    auto* ped =
+        scene.add( 2, false, 6, 6,
+                   civilian ? fs_knl::PedInstance::kPedTypeCivilian : fs_knl::PedInstance::kPedTypeAgent );
+    if ( civilian )
+    {
+        ped->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    }
+    else
+    {
+        ped->behaviour( ).addComponent( new fs_knl::PlayerHostileBehaviourComponent( ) );
+    }
+    REQUIRE_FALSE( ped->isCloseTo( source, 1500 ) );
+    gun.setOwner( source );
+    source->addWeapon( &gun );
+    auto damage = bulletDamage( &gun, source, ped );
+    damage.aimedLocW.x -= nearby ? 150 : 900; // Miss, without hitting the NPC.
+    fs_knl::InstantImpactShot shot( damage );
+    if ( flying )
+    {
+        fs_knl::BulletShot bullet( &scene.mission, damage, nullptr );
+        REQUIRE_FALSE( ped->isInPanic( ) );
+        REQUIRE( ped->altAction( ) == nullptr );
+        bullet.animate( 0, &scene.mission );
+        bullet.animate( 200, &scene.mission );
+    }
+    else
+    {
+        shot.inflictDamage( &scene.mission );
+    }
+    ped->behaviour( ).execute( 1, &scene.mission );
+    REQUIRE( ped->isInPanic( ) == (civilian && nearby) );
+    REQUIRE( (ped->altAction( ) != nullptr) == nearby );
+    REQUIRE( ped->health( ) == 100 );
+}
+
+TEST_CASE( "Hit car driver remembers distant attacker after leaving the car", "[kernel][P114]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    const int kind = GENERATE( 0, 1, 2, 3, 4 );
+    auto* source = scene.add( 1, true, 1, 1 );
+    auto* driver = scene.add( 2, kind == 4, 6, 6,
+                              kind == 1   ? fs_knl::PedInstance::kPedTypePolice
+                              : kind == 2 ? fs_knl::PedInstance::kPedTypeCivilian
+                                          : fs_knl::PedInstance::kPedTypeAgent );
+    if ( kind == 0 )
+    {
+        driver->behaviour( ).addComponent( new fs_knl::PlayerHostileBehaviourComponent( ) );
+    }
+    if ( kind == 1 )
+    {
+        driver->behaviour( ).addComponent( new fs_knl::PoliceBehaviourComponent( ) );
+    }
+    if ( kind == 2 )
+    {
+        driver->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    }
+    fs_knl::GenericCar car( 3, fs_knl::Vehicle::kVehicleTypeRegularCar, &scene.map, 100 );
+    car.setStartHealth( 100, true );
+    car.setPosition( driver->position( ) );
+    car.setDriver( driver );
+    if ( kind == 3 )
+    {
+        driver->persuadedForTest( source );
+    }
+    REQUIRE( driver->inVehicle( ) == &car );
+    REQUIRE_FALSE( driver->isCloseTo( source, 1500 ) );
+    fs_knl::DamageToInflict damage{ };
+    damage.dtype = fs_knl::kDmgTypeBullet;
+    damage.dvalue = 1;
+    damage.d_owner = source;
+    car.handleHit( damage );
+    if ( kind >= 3 )
+    {
+        REQUIRE( driver->inVehicle( ) == &car );
+        car.dropPassenger( driver );
+        return;
+    }
+    REQUIRE( driver->inVehicle( ) == nullptr );
+    REQUIRE( driver->health( ) == 100 ); // The hit damaged the car, not its driver.
+    driver->behaviour( ).execute( 1, &scene.mission );
+    if ( kind == 0 )
+    {
+        REQUIRE( driver->altAction( ) != nullptr );
+    }
+    if ( kind == 1 )
+    {
+        for ( int i = 0; i < 10; ++i )
+        {
+            driver->executeAction( 100, &scene.mission );
+            driver->behaviour( ).execute( 100, &scene.mission );
+            if ( driver->altAction( ) )
+            {
+                break;
+            }
+        }
+        REQUIRE( driver->altAction( ) != nullptr );
+        REQUIRE( driver->currentAction( ) != nullptr );
+    }
+    if ( kind == 2 )
+    {
+        REQUIRE( driver->isInPanic( ) );
+    }
+}
+
+TEST_CASE( "Impact stress preserves height, immunity and criminal rules", "[kernel][P114]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    const int mode = GENERATE( 0, 1, 2, 3, 4, 5 );
+    auto* source =
+        scene.add( 1, true, 1, 1,
+                   mode == 4 ? fs_knl::PedInstance::kPedTypeCriminal : fs_knl::PedInstance::kPedTypeAgent );
+    auto* ped = scene.add( 2, false, 6, 6, fs_knl::PedInstance::kPedTypeCriminal );
+    ped->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    ped->behaviour( ).addComponent( new fs_knl::CriminalSurvivalComponent( ) );
+    fs_knl::Behaviour::ProjectileImpact impact{ source, fs_knl::WorldPoint( ped->position( ) ) };
+    impact.position.x += 100;
+    if ( mode == 1 )
+    {
+        impact.position.z += 129;
+    }
+    if ( mode == 2 )
+    {
+        ped->setPanicImmuned( );
+    }
+    if ( mode == 3 )
+    {
+        ped->persuadedForTest( source );
+    }
+    if ( mode == 5 )
+    {
+        impact.position.x += 512;
+    }
+    ped->behaviour( ).handleBehaviourEvent( fs_knl::Behaviour::kBehvEvtProjectileImpact, &impact );
+    REQUIRE( ped->isInPanic( ) == (mode == 0) );
+    if ( mode == 0 )
+    {
+        // Contact is east of the ped; shooter is southwest. Flee west, away from contact.
+        REQUIRE( ped->direction( ) == 192 );
+        ped->behaviour( ).execute( 0, &scene.mission );
+        REQUIRE( ped->isInPanic( ) );
+        ped->behaviour( ).execute( 10000, &scene.mission );
+        REQUIRE_FALSE( ped->isInPanic( ) );
+    }
+}
+
+TEST_CASE( "A wall contact does not alert NPCs near the blocked aim point", "[kernel][P114]" )
+{
+    CombatScene scene;
+    const bool flying = GENERATE( false, true );
+    auto config = weaponConfig( );
+    fs_knl::Weapon rifle( fs_knl::Weapon::LongRange, config );
+    fs_knl::WeaponInstance gun( &rifle, 10, &scene.map, 10 );
+    auto* source = scene.add( 1, true, 1, 3 );
+    auto* ped = scene.add( 2, false, 6, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    ped->behaviour( ).addComponent( new fs_knl::CivilianStressComponent( ) );
+    scene.mission.mtsurfaces_[3 + 3 * 8 + 64] = 0x0A;
+    gun.setOwner( source );
+    source->addWeapon( &gun );
+    auto damage = bulletDamage( &gun, source, ped );
+    if ( flying )
+    {
+        fs_knl::BulletShot bullet( &scene.mission, damage, nullptr );
+        bullet.animate( 0, &scene.mission );
+        bullet.animate( 200, &scene.mission );
+    }
+    else
+    {
+        fs_knl::InstantImpactShot shot( damage );
+        shot.inflictDamage( &scene.mission );
+    }
+    REQUIRE_FALSE( ped->isInPanic( ) );
+    REQUIRE( ped->altAction( ) == nullptr );
+    REQUIRE( ped->health( ) == 100 );
+}
+
+TEST_CASE( "Vehicle occupant inspection needs nearby squad vision and benefits from Eyes", "[kernel][P116]" )
+{
+    CombatScene scene;
+    auto* observer = scene.add( 0, true, 1, 3 );
+    observer->setSightRange( 7 * 256 );
+    auto* car = new fs_knl::GenericCar( 13, fs_knl::Vehicle::kVehicleTypeRegularCar, &scene.map, 1024 );
+    car->setStartHealth( 30, true );
+    car->setSize( 128, 128, 96 );
+    car->setPosition( 5, 3, 1, 128, 128 );
+    scene.mission.addVehicle( car );
+    REQUIRE( fs_knl::Vehicle::occupancyInspectionRange( observer ) == observer->perceptionRange( ) / 2 );
+    REQUIRE_FALSE( car->canInspectOccupants( &scene.mission, observer ) );
+    fs_knl::Mod eyes( "Eyes", fs_knl::Mod::MOD_EYES, fs_knl::Mod::MOD_V3, 0, "", 0 );
+    observer->addMod( &eyes );
+    REQUIRE( fs_knl::Vehicle::occupancyInspectionRange( observer ) > observer->perceptionRange( ) / 2 );
+    REQUIRE( car->canInspectOccupants( &scene.mission, observer ) );
+    const int mode = GENERATE( 0, 1, 2, 3 );
+    if ( mode == 0 )
+    {
+        scene.mission.mtsurfaces_[3 + 3 * 8 + 64] = 0x0A;
+        REQUIRE_FALSE( car->canInspectOccupants( &scene.mission, observer ) );
+    }
+    else if ( mode == 1 )
+    {
+        observer->setHealth( 0 );
+        REQUIRE_FALSE( car->canInspectOccupants( &scene.mission, observer ) );
+    }
+    else if ( mode == 2 )
+    {
+        auto* npc = scene.add( 140, false, 4, 3, fs_knl::PedInstance::kPedTypeCivilian );
+        REQUIRE_FALSE( car->canInspectOccupants( &scene.mission, npc ) );
+    }
+    else
+    {
+        car->addPassenger( observer );
+        observer->setSightRange( 0 );
+        REQUIRE( car->canInspectOccupants( &scene.mission, observer ) );
+        REQUIRE( car->passengers( ).size( ) == 1 );
+        car->dropPassenger( observer );
+    }
+}
+
+TEST_CASE( "Explicit unarmed hijack approaches a door and ejects a living driver", "[kernel][P119]" )
+{
+    CombatScene scene;
+    scene.navigation( );
+    auto* actor = scene.add( 0, true, 2, 3 );
+    actor->setPosition( 2, 3, 1, 32, 128 );
+    auto* driver = scene.add( 140, false, 3, 3, fs_knl::PedInstance::kPedTypeCivilian );
+    auto* car = new fs_knl::GenericCar( 13, fs_knl::Vehicle::kVehicleTypeRegularCar, &scene.map, 1024 );
+    car->setStartHealth( 30, true );
+    car->setSize( 256, 256, 192 );
+    car->setPosition( 3, 3, 1, 128, 128 );
+    car->setDirection( 0 );
+    scene.mission.addVehicle( car );
+    car->addPassenger( driver );
+    SECTION( "critical target stays protected" )
+    {
+        scene.mission.addObjective( new fs_knl::ObjProtect( driver ) );
+        REQUIRE_FALSE( car->canBeHijacked( &scene.mission ) );
+    }
+    SECTION( "critical scenario stays protected" )
+    {
+        driver->addToDefaultActions( new fs_knl::ScriptMissionEndAction( false ) );
+        REQUIRE_FALSE( car->canBeHijacked( &scene.mission ) );
+    }
+    SECTION( "blocked exit leaves the driver inside" )
+    {
+        scene.mission.mdpoints_[5 + 3 * 8 + 64].bfNodeDesc = fs_knl::m_fdNonWalkable;
+        fs_knl::HijackVehicleAction hijack( car );
+        hijack.execute( 20, &scene.mission, actor );
+        REQUIRE( driver->inVehicle( ) == car );
+        REQUIRE( actor->inVehicle( ) == nullptr );
+    }
+    SECTION( "normal street driver falls, gets up alive and flees" )
+    {
+        REQUIRE( car->canBeHijacked( &scene.mission ) );
+        fs_knl::HijackVehicleAction hijack( car );
+        hijack.execute( 0, &scene.mission, actor );
+        REQUIRE( driver->inVehicle( ) == car );
+        hijack.execute( 20, &scene.mission, actor );
+        REQUIRE( hijack.isFinished( ) );
+        REQUIRE( driver->inVehicle( ) == nullptr );
+        REQUIRE( car->getDriver( ) == actor );
+        REQUIRE( actor->inVehicle( ) == car );
+        REQUIRE( actor->position( ).equals( car->position( ) ) );
+        REQUIRE( dynamic_cast<fs_knl::EjectedDriverAction*>( driver->currentAction( ) ) );
+        const auto initial = driver->position( );
+        for ( int i = 0; i < 100 && dynamic_cast<fs_knl::EjectedDriverAction*>( driver->currentAction( ) );
+              ++i )
+        {
+            driver->executeAction( 100, &scene.mission );
+            driver->advance( 100 );
+        }
+        REQUIRE( driver->health( ) == 100 );
+        REQUIRE_FALSE( driver->isState( fs_knl::PedInstance::pa_smDead ) );
+        REQUIRE_FALSE( driver->position( ).equals( initial ) );
+        REQUIRE( driver->isInPanic( ) );
+    }
+    SECTION( "an armed driver fires only after getting up" )
+    {
+        auto config = weaponConfig( );
+        fs_knl::Weapon pistol( fs_knl::Weapon::Pistol, config );
+        fs_knl::WeaponInstance gun( &pistol, 77, &scene.map, 10 );
+        gun.setOwner( driver );
+        driver->addWeapon( &gun );
+        fs_knl::HijackVehicleAction hijack( car );
+        hijack.execute( 20, &scene.mission, actor );
+        REQUIRE( driver->inVehicle( ) == nullptr );
+        for ( int i = 0; i < 3; ++i )
+        {
+            driver->executeAction( 100, &scene.mission );
+            driver->executeUseWeaponAction( 100, &scene.mission );
+            driver->advance( 100 );
+        }
+        REQUIRE( gun.ammoRemaining( ) == 10 );
+        REQUIRE( driver->canTakeAction( fs_knl::Action::kActTypeHit ) );
+        for ( int i = 0; i < 30; ++i )
+        {
+            driver->executeAction( 100, &scene.mission );
+            driver->executeUseWeaponAction( 100, &scene.mission );
+            driver->advance( 100 );
+        }
+        REQUIRE( gun.ammoRemaining( ) < 10 );
+        REQUIRE_FALSE( driver->isInPanic( ) );
+    }
+    SECTION( "a driver killed during the fall never gets up" )
+    {
+        fs_knl::HijackVehicleAction hijack( car );
+        hijack.execute( 20, &scene.mission, actor );
+        REQUIRE( driver->inVehicle( ) == nullptr );
+        driver->executeAction( 100, &scene.mission );
+        driver->advance( 100 );
+        REQUIRE( driver->canTakeAction( fs_knl::Action::kActTypeHit ) );
+        driver->setHealth( 0 );
+        driver->executeAction( 100, &scene.mission );
+        REQUIRE( driver->currentAction( ) == nullptr );
+        REQUIRE( driver->isDead( ) );
+    }
 }

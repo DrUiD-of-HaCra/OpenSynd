@@ -23,6 +23,7 @@
  * 
  */
 
+#include "fs-engine/appcontext.h"
 #include "fs-kernel/ia/actions.h"
 
 #include "fs-engine/sound/soundmanager.h"
@@ -34,6 +35,8 @@
 #include "fs-kernel/model/squad.h"
 #include "fs-kernel/model/mission.h"
 #include "fs-kernel/mgr/missionmanager.h"
+#include <algorithm>
+#include <vector>
 
 namespace fs_knl {
 //*************************************
@@ -205,6 +208,210 @@ void MovementAction::removeAndJoinChain() {
     pNext_ = NULL;
 }
 
+// Prepare the search for equipment near the defeated target.
+AgentLootAction::AgentLootAction( const WorldPoint& center )
+    : MovementAction( kActTypeAgentLoot ), center_( center )
+{
+    targetState_ = PedInstance::pa_smNone;
+}
+
+// Suspend the attempt to collect equipment.
+bool AgentLootAction::suspend( PedInstance* ped )
+{
+    ped->clearDestination( );
+    return MovementAction::suspend( ped );
+}
+
+// Begin the timed looting action.
+void AgentLootAction::doStart( Mission*, PedInstance* ped )
+{
+    ped->clearDestination( );
+    ped->goToState( PedInstance::pa_smStanding );
+}
+
+// Finish the attempt to collect equipment.
+void AgentLootAction::finish( PedInstance* ped )
+{
+    ped->clearDestination( );
+    ped->goToState( PedInstance::pa_smStanding );
+    setSucceeded( );
+}
+
+// Decide whether the candidate weapon is an eligible upgrade.
+bool AgentLootAction::eligible( PedInstance* ped, WeaponInstance* candidate, WeaponInstance** replacement )
+{
+    *replacement = nullptr;
+    if ( candidate->hasOwner( ) || candidate->isDead( ) || !candidate->canShoot( ) ||
+         candidate->ammoRemaining( ) <= 0 )
+    {
+        return false;
+    }
+    WeaponInstance* bestLoaded = nullptr;
+    WeaponInstance* bestEmpty = nullptr;
+    WeaponInstance* same = nullptr;
+    for ( size_t i = 0; i < ped->numWeapons( ); ++i )
+    {
+        auto* held = ped->weapon( i );
+        if ( !held->canShoot( ) )
+        {
+            continue;
+        }
+        if ( held->getClass( )->getType( ) == candidate->getClass( )->getType( ) &&
+             (!same || held->ammoRemaining( ) > same->ammoRemaining( )) )
+        {
+            same = held;
+        }
+        auto** best = held->ammoRemaining( ) > 0 ? &bestLoaded : &bestEmpty;
+        if ( !*best || held->rank( ) > (*best)->rank( ) ||
+             (held->rank( ) == (*best)->rank( ) && held->ammoRemaining( ) > (*best)->ammoRemaining( )) )
+        {
+            *best = held;
+        }
+    }
+    if ( same )
+    {
+        if ( candidate->ammoRemaining( ) <= same->ammoRemaining( ) )
+        {
+            return false;
+        }
+        *replacement = same;
+    }
+    else if ( bestLoaded )
+    {
+        if ( candidate->rank( ) <= bestLoaded->rank( ) )
+        {
+            return false;
+        }
+        *replacement = bestLoaded;
+    }
+    else
+    {
+        *replacement = bestEmpty;
+    }
+    const int weight = ped->getInventoryWeight( ) - (*replacement ? (*replacement)->getWeight( ) : 0) +
+                       candidate->getWeight( );
+    return weight <= ped->getMaxWeight( ) &&
+           (*replacement || ped->numWeapons( ) < WeaponHolder::kMaxHoldedWeapons);
+}
+
+// Advance the search, approach and equipment exchange.
+bool AgentLootAction::doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped )
+{
+    if ( !g_Ctx.agentLoot( ) || ped->isDead( ) || ped->type( ) != PedInstance::kPedTypeAgent ||
+         ped->isOurAgent( ) || ped->isPersuaded( ) || ped->inVehicle( ) )
+    {
+        finish( ped );
+        return true;
+    }
+    if ( !travelling_ )
+    {
+        pauseMs_ -= std::min( pauseMs_, elapsed );
+        if ( pauseMs_ )
+        {
+            return true;
+        }
+        std::vector<WeaponInstance*> candidates;
+        for ( size_t i = 0; i < mission->numWeaponsOnGround( ); ++i )
+        {
+            auto* gun = mission->weaponOnGround( i );
+            const WorldPoint pos( gun->position( ) );
+            const int64_t dx = static_cast<int64_t>( pos.x ) - center_.x;
+            const int64_t dy = static_cast<int64_t>( pos.y ) - center_.y;
+            const int64_t dz = static_cast<int64_t>( pos.z ) - center_.z;
+            WeaponInstance* replacement = nullptr;
+            if ( gun->tileZ( ) == center_.z / 128 && dx * dx + dy * dy + dz * dz <= 512 * 512 &&
+                 eligible( ped, gun, &replacement ) )
+            {
+                candidates.push_back( gun );
+            }
+        }
+        std::stable_sort( candidates.begin( ), candidates.end( ),
+                          []( auto* a, auto* b )
+                          {
+                              return a->rank( ) != b->rank( ) ? a->rank( ) > b->rank( )
+                                                              : a->ammoRemaining( ) > b->ammoRemaining( );
+                          } );
+        for ( auto* gun : candidates )
+        {
+            if ( ped->distanceToPosition( WorldPoint( gun->position( ) ) ) <= 64 ||
+                 ped->initMovementToDestination( mission, gun->position( ) ) )
+            {
+                weaponId_ = gun->id( );
+                travelling_ = true;
+                ped->goToState( PedInstance::pa_smWalking );
+                return true;
+            }
+        }
+        finish( ped );
+        return true;
+    }
+    travelMs_ -= std::min( travelMs_, elapsed );
+    WeaponInstance* gun = nullptr;
+    for ( size_t i = 0; i < mission->numWeaponsOnGround( ); ++i )
+    {
+        if ( mission->weaponOnGround( i )->id( ) == weaponId_ )
+        {
+            gun = mission->weaponOnGround( i );
+            break;
+        }
+    }
+    WeaponInstance* replacement = nullptr;
+    if ( !travelMs_ || !gun || !eligible( ped, gun, &replacement ) )
+    {
+        finish( ped );
+        return true;
+    }
+    const auto destination = WorldPoint( gun->position( ) );
+    if ( ped->distanceToPosition( destination ) > 64 )
+    {
+        if ( !ped->hasDestination( ) )
+        {
+            finish( ped );
+            return true;
+        }
+        ped->doMove( elapsed, mission );
+        return true;
+    }
+    if ( ped->isUsingWeapon( ) )
+    {
+        return true;
+    }
+    auto endpoint = destination;
+    // The reach check includes 64 units. The visibility test uses an exclusive limit.
+    if ( mission->checkBlockedByTile( WorldPoint( ped->position( ) ), &endpoint, false, 65 ) != 1 )
+    {
+        finish( ped );
+        return true;
+    }
+    // Revalidate before removing anything: another NPC may have reached the item first.
+    mission->removeWeaponOnGround( gun );
+    if ( replacement )
+    {
+        ped->removeWeapon( replacement );
+        replacement->setDrawable( true );
+        replacement->setPosition( ped->position( ) );
+        mission->addWeaponToGround( replacement );
+    }
+    gun->setOwner( ped );
+    gun->deactivate( );
+    ped->addWeapon( gun );
+    WeaponInstance* best = nullptr;
+    for ( size_t i = 0; i < ped->numWeapons( ); ++i )
+    {
+        auto* held = ped->weapon( i );
+        if ( held->canShoot( ) && held->ammoRemaining( ) > 0 &&
+             (!best || held->rank( ) > best->rank( ) ||
+               (held->rank( ) == best->rank( ) && held->ammoRemaining( ) > best->ammoRemaining( ))) )
+        {
+            best = held;
+        }
+    }
+    ped->selectWeapon( best );
+    finish( ped );
+    return true;
+}
+
+// Initialize the walking order.
 WalkAction::WalkAction( const TilePoint &locT, bool formation ) :
     MovementAction(kActTypeWalk) {
     formation_ = formation;
@@ -625,7 +832,7 @@ EnterVehicleAction::EnterVehicleAction(Vehicle *pVehicle) :
 }
 
 void EnterVehicleAction::doStart([[maybe_unused]] Mission *pMission, [[maybe_unused]] PedInstance *pPed) {
-    if (pVehicle_->isDead()) {
+    if (pVehicle_->isDead() || (pVehicle_->isCar() && !pVehicle_->containsPed(pPed) && !pVehicle_->hasFreeSeat())) {
         setFailed();
     }
 }
@@ -635,9 +842,340 @@ bool EnterVehicleAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_un
     if (pPed->samePosition(pVehicle_)) {
         // state of ped is set in addPassenger
         pVehicle_->addPassenger(pPed);
+        if (!pVehicle_->containsPed(pPed)) { setFailed(); return true; }
     }
     // Finish action anyway
     setSucceeded();
+    return true;
+}
+
+// Prepare the order to approach and take over the vehicle.
+HijackVehicleAction::HijackVehicleAction( GenericCar* car )
+    : MovementAction( kActTypeWalk, true ), car_( car )
+{
+    targetState_ = PedInstance::pa_smWalking;
+}
+
+// Find a reachable position beside the vehicle door.
+bool HijackVehicleAction::planApproach( Mission* mission, PedInstance* ped )
+{
+    if ( !mission || !mission->mdpoints_ || !car_->canBeHijacked( mission ) )
+    {
+        return false;
+    }
+    carPosition_ = WorldPoint( car_->position( ) );
+    const double angle = car_->getDiscreteDirection( 4 ) * 1.5707963267948966;
+    const double dx = std::cos( angle );
+    const double dy = -std::sin( angle );
+    std::vector<TilePoint> choices;
+    for ( int side : { -1, 1 } )
+    {
+        WorldPoint point = carPosition_;
+        point.x += int( dx * side * 352 );
+        point.y += int( dy * side * 352 );
+        if ( point.x < 0 || point.y < 0 || point.x >= mission->mmax_x_ * 256 ||
+             point.y >= mission->mmax_y_ * 256 )
+        {
+            continue;
+        }
+        TilePoint tile;
+        point.convertToTilePoint( &tile );
+        if ( !(mission->mdpoints_[tile.tx + tile.ty * mission->mmax_x_ + tile.tz * mission->mmax_m_xy]
+                    .bfNodeDesc &
+                m_fdWalkable) )
+        {
+            continue;
+        }
+        choices.push_back( tile );
+    }
+    std::sort( choices.begin( ), choices.end( ),
+               [&]( const TilePoint& a, const TilePoint& b )
+               {
+                   return ped->distanceToPosition( WorldPoint( a ) ) <
+                          ped->distanceToPosition( WorldPoint( b ) );
+               } );
+    for ( const auto& point : choices )
+    {
+        if ( ped->initMovementToDestination( mission, point ) )
+        {
+            door_ = point;
+            replanMs_ = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Begin approaching the vehicle door.
+void HijackVehicleAction::doStart( Mission* mission, PedInstance* ped )
+{
+    elapsedMs_ = replanMs_ = 0;
+    if ( !ped->isOurAgent( ) || ped->inVehicle( ) ||
+         (ped->selectedWeapon( ) && ped->selectedWeapon( )->canShoot( )) || !planApproach( mission, ped ) )
+    {
+        setFailed( );
+    }
+}
+
+// Advance the approach and transfer of the driver's seat.
+bool HijackVehicleAction::doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped )
+{
+    if ( !elapsed )
+    {
+        return false;
+    }
+    elapsedMs_ += std::min( elapsed, uint32_t{ 30001 } );
+    replanMs_ += std::min( elapsed, uint32_t{ 1000 } );
+    if ( elapsedMs_ > 30000 || !car_->canBeHijacked( mission ) ||
+         (ped->selectedWeapon( ) && ped->selectedWeapon( )->canShoot( )) )
+    {
+        ped->clearDestination( );
+        setFailed( );
+        return true;
+    }
+    if ( car_->distanceToPosition( carPosition_ ) > 32 )
+    {
+        if ( replanMs_ < 200 )
+        {
+            return false;
+        }
+        if ( !planApproach( mission, ped ) )
+        {
+            ped->clearDestination( );
+            setFailed( );
+            return true;
+        }
+    }
+    if ( ped->distanceToPosition( WorldPoint( door_ ) ) > 48 )
+    {
+        if ( !ped->hasDestination( ) )
+        {
+            setFailed( );
+            return true;
+        }
+        ped->doMove( elapsed, mission );
+        return true;
+    }
+    WorldPoint centre( car_->position( ) );
+    WorldPoint source( ped->position( ) );
+    const double dx = centre.x - source.x;
+    const double dy = centre.y - source.y;
+    const double length = std::hypot( dx, dy );
+    if ( length < 1 )
+    {
+        setFailed( );
+        return true;
+    }
+    WorldPoint exit = centre;
+    exit.x += int( dx / length * 384 );
+    exit.y += int( dy / length * 384 );
+    if ( exit.x < 0 || exit.y < 0 || exit.x >= mission->mmax_x_ * 256 || exit.y >= mission->mmax_y_ * 256 )
+    {
+        ped->clearDestination( );
+        setFailed( );
+        return true;
+    }
+    auto origin = centre;
+    auto endpoint = exit;
+    origin.z += 96;
+    endpoint.z += 96;
+    double range = 384;
+    if ( mission->checkBlockedByTile( origin, &endpoint, false, 512 ) != 1 ||
+         mission->checkBlockedByObject( &origin, &endpoint, &range, car_->getDriver( ) ) )
+    {
+        ped->clearDestination( );
+        setFailed( );
+        return true;
+    }
+    auto* driver = car_->getDriver( );
+    TilePoint exitTile;
+    exit.convertToTilePoint( &exitTile );
+    if ( !(mission
+                ->mdpoints_[exitTile.tx + exitTile.ty * mission->mmax_x_ + exitTile.tz * mission->mmax_m_xy]
+                .bfNodeDesc &
+            m_fdWalkable) )
+    {
+        ped->clearDestination( );
+        setFailed( );
+        return true;
+    }
+    ped->clearDestination( );
+    car_->dropPassenger( driver );
+    driver->destroyUseWeaponAction( );
+    driver->destroyAllActions( true );
+    driver->addToDefaultActions( new WalkToDirectionAction( ) );
+    int direction = 0;
+    driver->setDirection( int( dx ), int( dy ), &direction );
+    auto* reaction = new EjectedDriverAction( ped, direction );
+    driver->addMovementAction( reaction, false );
+    reaction->link( driver->defaultAction( ) );
+    // Taking this wheel is explicit; normal boarding still preserves NPCs.
+    car_->setDriver( ped, true );
+    ped->setPosition( car_->position( ) );
+    setSucceeded( );
+    return true;
+}
+
+// Prepare the displaced driver's recovery and response.
+EjectedDriverAction::EjectedDriverAction( PedInstance* source, int direction )
+    : MovementAction( kActTypeHit, true ), source_( source ), direction_( direction )
+{
+    targetState_ = PedInstance::pa_smNone;
+}
+
+// Play the driver's animation for the current ejection phase.
+void EjectedDriverAction::playPhase( PedInstance* ped )
+{
+    isExclusive_ = phase_ < 4;
+    if ( phase_ == 0 )
+    {
+        ped->playHitAnimation( );
+    }
+    else if ( phase_ == 1 )
+    {
+        ped->playDyingAnimation( );
+        setWaitingForAnimation( );
+    }
+    else if ( phase_ == 2 )
+    {
+        ped->playDeadAnimation( );
+    }
+    else if ( phase_ == 3 )
+    {
+        ped->playGetUpAnimation( );
+        setWaitingForAnimation( );
+    }
+    else
+    {
+        ped->goToState( PedInstance::pa_smStanding );
+    }
+}
+
+// Start the driver's ejection reaction.
+void EjectedDriverAction::doStart( [[maybe_unused]] Mission* mission, PedInstance* ped )
+{
+    ped->clearDestination( );
+    ped->leaveState( PedInstance::pa_smWalking );
+    movement_.clear( );
+    movement_.safe_walk = false;
+    ped->setDirectionTowardObject( *source_ );
+    phase_ = 0;
+    elapsedMs_ = 0;
+    moveCredit_ = 0;
+    playPhase( ped );
+}
+
+// Suspend the displaced driver's response.
+bool EjectedDriverAction::suspend( PedInstance* ped )
+{
+    ped->cancelAutonomousFire( );
+    ped->setInPanic( false );
+    return MovementAction::suspend( ped );
+}
+
+// Resume the displaced driver's response.
+void EjectedDriverAction::resume( Mission* mission, PedInstance* ped )
+{
+    MovementAction::resume( mission, ped );
+    if ( ped->isAlive( ) )
+    {
+        playPhase( ped );
+    }
+}
+
+// Advance the driver's fall, recovery and subsequent response.
+bool EjectedDriverAction::doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped )
+{
+    if ( !elapsed )
+    {
+        return false;
+    }
+    if ( ped->isDead( ) )
+    {
+        setFailed( );
+        return true;
+    }
+    const uint32_t before = elapsedMs_;
+    elapsedMs_ += std::min( elapsed, uint32_t{ 10001 } );
+    if ( phase_ == 0 )
+    {
+        moveCredit_ +=
+            384.0 * (std::min( elapsedMs_, uint32_t{ 300 } ) - std::min( before, uint32_t{ 300 } )) / 300.0;
+        const int distance = int( moveCredit_ );
+        if ( distance > 0 )
+        {
+            ped->moveForRecoil( mission, movement_, direction_, distance );
+            moveCredit_ -= distance;
+        }
+        if ( elapsedMs_ >= 300 )
+        {
+            phase_ = 1;
+            elapsedMs_ = 0;
+            playPhase( ped );
+        }
+    }
+    else if ( phase_ == 1 && isRunning( ) )
+    {
+        phase_ = 2;
+        elapsedMs_ = 0;
+        playPhase( ped );
+    }
+    else if ( phase_ == 2 && elapsedMs_ >= 300 )
+    {
+        phase_ = 3;
+        elapsedMs_ = 0;
+        playPhase( ped );
+    }
+    else if ( phase_ == 3 && isRunning( ) )
+    {
+        phase_ = 4;
+        elapsedMs_ = 0;
+        playPhase( ped );
+        ped->selectShootingWeaponWithAmmo( );
+    }
+    else if ( phase_ == 4 )
+    {
+        if ( !source_->isAlive( ) || source_->isPlayerTeam( ) == ped->isPlayerTeam( ) || elapsedMs_ >= 10000 )
+        {
+            ped->cancelAutonomousFire( );
+            ped->setInPanic( false );
+            ped->leaveState( PedInstance::pa_smWalking );
+            setSucceeded( );
+            return true;
+        }
+        auto* gun = ped->selectedWeapon( );
+        if ( gun && gun->canShoot( ) && gun->ammoRemaining( ) > 0 )
+        {
+            WorldPoint origin( ped->position( ) );
+            WorldPoint aim( source_->position( ) );
+            origin.z += ped->sizeZ( ) / 2;
+            aim.z += source_->sizeZ( ) / 2;
+            double range = ped->distanceToPosition( aim );
+            auto endpoint = aim;
+            auto* blocker = mission->checkBlockedByObject( &origin, &endpoint, &range, ped );
+            if ( range <= gun->range( ) &&
+                 mission->checkBlockedByTile( origin, &aim, false, gun->range( ) ) == 1 &&
+                 (!blocker || blocker == source_ || blocker == source_->inVehicle( )) )
+            {
+                if ( !ped->isUsingWeapon( ) )
+                {
+                    ped->addActionShootAt( aim, true );
+                }
+            }
+            else
+            {
+                ped->cancelAutonomousFire( );
+            }
+        }
+        else
+        {
+            ped->cancelAutonomousFire( );
+            ped->setInPanic( true );
+            ped->setSpeedToMax( );
+            ped->goToState( PedInstance::pa_smWalking );
+            ped->moveToDir( mission, elapsed, movement_, direction_ );
+        }
+    }
     return true;
 }
 
@@ -645,21 +1183,300 @@ DriveVehicleAction::DriveVehicleAction(GenericCar *pVehicle, const TilePoint &de
     MovementAction(kActTypeUndefined, false, true) {
     pVehicle_ = pVehicle;
     dest_ = dest;
+    requestedDest_ = dest;
 }
 
 void DriveVehicleAction::doStart(Mission *pMission, PedInstance *pPed) {
+    routeStarted_ = false;
+    blockagePhase_ = BlockagePhase::Driving;
+    blockageRetryMs_ = 0;
     if (pVehicle_->isDead() || !pVehicle_->containsPed(pPed)) {
         setFailed();
+        return;
     }
 
-    if (!pVehicle_->initMovementToDestination(pMission, dest_)) {
-        setFailed();
-    }
+    if (pVehicle_->isDriver(pPed)) startRoute(pMission);
 }
 
-bool DriveVehicleAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_unused]] Mission *pMission, PedInstance *pPed) {
-    if (pPed->sameTile(dest_)) {
+// Start the driver's route to the requested destination.
+bool DriveVehicleAction::startRoute( Mission* pMission )
+{
+    // Scenario type 2 may only reassert use of an already occupied car.
+    // Do not align that already reached position to a lane waypoint: the
+    // short diagonal move can reverse its heading and strand the next order.
+    if ( source( ) != Action::kActionNotScripted && pVehicle_->position( ).equals( requestedDest_ ) )
+    {
+        pVehicle_->clearDestination( );
+        dest_ = requestedDest_;
         setSucceeded();
+        return true;
+    }
+    if ( !pVehicle_->initMovementToDestination( pMission, requestedDest_ ) )
+    {
+        setFailed( );
+        return false;
+    }
+    else
+    {
+        dest_ = pVehicle_->driveDestination( );
+        routeStarted_ = true;
+    }
+    return true;
+}
+
+// Suspend the current driving order.
+bool DriveVehicleAction::suspend( PedInstance* ped )
+{
+    if ( blockagePhase_ != BlockagePhase::Driving )
+    {
+        ped->cancelAutonomousFire( );
+    }
+    return MovementAction::suspend( ped );
+}
+
+namespace
+{
+
+// Conservative chain check: any live car in blast range can relay the explosion.
+bool safeBlockageBlast( Mission* mission, Vehicle* target, GenericCar* ownCar, PedInstance* ped, int radius )
+{
+    std::vector<Vehicle*> chain{ target };
+    for ( size_t head = 0; head < chain.size( ); ++head )
+    {
+        auto* source = chain[head];
+        const WorldPoint centre( source->position( ) );
+        const int blast = head == 0 ? radius : 512;
+        if ( ownCar->distanceToPosition( centre ) <= blast + 128 ||
+             (ped && ped->distanceToPosition( centre ) <= blast + 128) )
+        {
+            return false;
+        }
+        for ( size_t i = 0; i < mission->numVehicles( ); ++i )
+        {
+            auto* car = mission->vehicle( i );
+            if ( car->isAlive( ) && car->distanceToPosition( centre ) <= blast + 64 &&
+                 std::find( chain.begin( ), chain.end( ), car ) == chain.end( ) )
+            {
+                chain.push_back( car );
+            }
+        }
+    }
+    return true;
+}
+
+// Check the driver's line of fire to the blockage.
+bool blockageShotClear( Mission* mission, PedInstance* ped, Vehicle* target, WorldPoint origin,
+                        WeaponInstance* gun )
+{
+    WorldPoint aim( target->position( ) );
+    origin.z += ped->sizeZ( ) / 2;
+    aim.z += target->sizeZ( ) / 2;
+    const double distance = std::hypot( aim.x - origin.x, aim.y - origin.y );
+    if ( distance > gun->range( ) - 64 ||
+         mission->checkBlockedByTile( origin, &aim, false, gun->range( ) ) != 1 )
+    {
+        return false;
+    }
+    double length = distance;
+    auto* blocker = mission->checkBlockedByObject( &origin, &aim, &length, ped );
+    return !blocker || blocker == target;
+}
+}
+
+// Check whether the driver can safely clear the blocking vehicle.
+bool DriveVehicleAction::tryClearBlockage( Mission* mission, PedInstance* ped )
+{
+    auto* target = pVehicle_->trafficBlocker( );
+    if ( !target || target->isDead( ) || target->speed( ) != 0 || pVehicle_->trafficWaitMs( ) < 4000 ||
+         !pVehicle_->scriptedDrive( mission ) || !mission->mdpoints_ )
+    {
+        return false;
+    }
+    // Find a loaded weapon capable of reaching beyond the vehicle explosion.
+    WeaponInstance* gun = nullptr;
+    for ( size_t i = 0; i < ped->numWeapons( ); ++i )
+    {
+        auto* candidate = ped->weapon( i );
+        if ( candidate->canShoot( ) && candidate->ammoRemaining( ) > 0 && candidate->range( ) >= 768 &&
+             (!gun || candidate->rank( ) > gun->rank( )) )
+        {
+            gun = candidate;
+        }
+    }
+    if ( !gun || !safeBlockageBlast( mission, target, pVehicle_, nullptr,
+                                     std::max( 512, gun->getClass( )->rangeDmg( ) ) ) )
+    {
+        return false;
+    }
+    const WorldPoint centre( target->position( ) );
+    const int radius = std::max( 512, gun->getClass( )->rangeDmg( ) ) + 128;
+    // Search actual reachable positions around the obstacle, keeping both driver and car safe.
+    std::vector<TilePoint> candidates;
+    for ( int i = 0; i < 16; ++i )
+    {
+        const double angle = i * 3.141592653589793 / 8;
+        WorldPoint point = centre;
+        point.x += static_cast<int>( std::cos( angle ) * (radius+96) );
+        point.y += static_cast<int>( std::sin( angle ) * (radius+96) );
+        point.z = WorldPoint( ped->position( ) ).z;
+        if ( point.x < 0 || point.y < 0 || point.x >= mission->mmax_x_ * 256 ||
+             point.y >= mission->mmax_y_ * 256 )
+        {
+            continue;
+        }
+        TilePoint tile;
+        point.convertToTilePoint( &tile );
+        const auto& surface =
+            mission->mdpoints_[tile.tx + tile.ty * mission->mmax_x_ + tile.tz * mission->mmax_m_xy];
+        if ( !(surface.bfNodeDesc & m_fdWalkable) || pVehicle_->distanceToPosition( point ) < 384 ||
+             !blockageShotClear( mission, ped, target, point, gun ) )
+        {
+            continue;
+        }
+        candidates.push_back( tile );
+    }
+    std::sort( candidates.begin( ), candidates.end( ),
+               [&]( const TilePoint& a, const TilePoint& b )
+               {
+                   return ped->distanceToPosition( WorldPoint( a ) ) <
+                          ped->distanceToPosition( WorldPoint( b ) );
+               } );
+    for ( const auto& tile : candidates )
+    {
+        if ( !ped->initMovementToDestination( mission, tile ) )
+        {
+            continue;
+        }
+        pVehicle_->leaveForTraffic( ped, this );
+        routeStarted_ = false;
+        ped->selectWeapon( gun );
+        ped->goToState( PedInstance::pa_smWalking );
+        blockageTarget_ = target;
+        blockageTimeMs_ = 0;
+        blockagePhase_ = BlockagePhase::WalkingOut;
+        return true;
+    }
+    ped->clearDestination( );
+    return false;
+}
+
+// Advance the driver's response to a blocked route.
+bool DriveVehicleAction::clearBlockage( uint32_t elapsed, Mission* mission, PedInstance* ped )
+{
+    blockageTimeMs_ += std::min( elapsed, uint32_t{ 1000 } );
+    if ( pVehicle_->isDead( ) || ped->isPlayerTeam( ) || ped->inVehicle( ) ||
+         (pVehicle_->getDriver( ) && pVehicle_->getDriver( ) != ped) )
+    {
+        ped->cancelAutonomousFire( );
+        ped->clearDestination( );
+        ped->leaveState( PedInstance::pa_smWalking );
+        pVehicle_->releaseTrafficDriver( );
+        setFailed( );
+        return true;
+    }
+    auto returnToCar = [&]( )
+    {
+        ped->cancelAutonomousFire( );
+        ped->clearDestination( );
+        blockagePhase_ = BlockagePhase::Returning;
+        blockageTimeMs_ = 0;
+        if ( !ped->initMovementToDestination( mission, pVehicle_->position( ) ) )
+        {
+            pVehicle_->releaseTrafficDriver( );
+            ped->leaveState( PedInstance::pa_smWalking );
+            setFailed( );
+        }
+        else
+        {
+            ped->goToState( PedInstance::pa_smWalking );
+        }
+    };
+    if ( blockagePhase_ != BlockagePhase::Returning &&
+         (blockageTarget_->isDead( ) || blockageTarget_->speed( ) > 0 || blockageTimeMs_ > 30000) )
+    {
+        returnToCar( );
+    }
+    if ( isFinished( ) )
+    {
+        return true;
+    }
+    if ( blockagePhase_ == BlockagePhase::WalkingOut || blockagePhase_ == BlockagePhase::Returning )
+    {
+        if ( ped->hasDestination( ) )
+        {
+            ped->goToState( PedInstance::pa_smWalking );
+            ped->doMove( elapsed, mission );
+        }
+        if ( !ped->hasDestination( ) )
+        {
+            ped->leaveState( PedInstance::pa_smWalking );
+            if ( blockagePhase_ == BlockagePhase::Returning )
+            {
+                if ( ped->distanceToPosition( WorldPoint( pVehicle_->position( ) ) ) > 192 )
+                {
+                    pVehicle_->releaseTrafficDriver( );
+                    setFailed( );
+                    return true;
+                }
+                pVehicle_->addPassenger( ped );
+                pVehicle_->releaseTrafficDriver( );
+                blockagePhase_ = BlockagePhase::Driving;
+                blockageRetryMs_ = 5000;
+                startRoute( mission );
+            }
+            else
+            {
+                blockagePhase_ = BlockagePhase::Shooting;
+            }
+        }
+        else if ( blockageTimeMs_ > 30000 )
+        {
+            pVehicle_->releaseTrafficDriver( );
+            ped->clearDestination( );
+            ped->leaveState( PedInstance::pa_smWalking );
+            setFailed( );
+        }
+        return true;
+    }
+    auto* gun = ped->selectedWeapon( );
+    if ( !gun || !gun->canShoot( ) || gun->ammoRemaining( ) <= 0 ||
+         !safeBlockageBlast( mission, blockageTarget_, pVehicle_, ped,
+                             std::max( 512, gun->getClass( )->rangeDmg( ) ) ) ||
+         !blockageShotClear( mission, ped, blockageTarget_, WorldPoint( ped->position( ) ), gun ) )
+    {
+        returnToCar( );
+        return true;
+    }
+    if ( !ped->isUsingWeapon( ) )
+    {
+        WorldPoint aim( blockageTarget_->position( ) );
+        aim.z += blockageTarget_->sizeZ( ) / 2;
+        ped->addActionShootAt( aim, true );
+    }
+    return true;
+}
+
+// Advance the drive and handle route blockages.
+bool DriveVehicleAction::doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) {
+    if (elapsed == 0) return false;
+    if (blockagePhase_ != BlockagePhase::Driving) return clearBlockage(elapsed, pMission, pPed);
+    if (pVehicle_->isDead() || !pVehicle_->containsPed(pPed)) {
+        setFailed();
+        return false;
+    }
+    if (!pVehicle_->isDriver(pPed)) {
+        routeStarted_ = false;
+        return false;
+    }
+    if (!routeStarted_ && !startRoute(pMission)) return false;
+    blockageRetryMs_ -= std::min(blockageRetryMs_, elapsed);
+    if (!blockageRetryMs_ && pVehicle_->trafficWaitMs() >= 4000) {
+        blockageRetryMs_ = 2000;
+        if (tryClearBlockage(pMission, pPed)) return true;
+    }
+    if (!pVehicle_->hasDestination()) {
+        if (pPed->sameTile(dest_)) setSucceeded();
+        else setFailed();
     }
     return true;
 }
@@ -745,6 +1562,7 @@ void WaitBeforeShootingAction::doStart([[maybe_unused]] Mission *pMission, PedIn
         waitTimer_.reset(static_cast<uint32_t>(10 * pPed->getShootReactionTime()));
         pPed->clearDestination();
         pPed->selectShootingWeaponWithAmmo();
+        if (immediate_) setSucceeded();
     }
 }
 
@@ -855,6 +1673,11 @@ RecoilHitAction::RecoilHitAction(DamageToInflict &d) : HitAction(d) {}
 void RecoilHitAction::doStart([[maybe_unused]] Mission *pMission, PedInstance *pPed) {
     // Change direction due to impact
     pPed->setDirectionTowardPosition(damage_.originLocW);
+    recoilDirection_ = (pPed->direction() + 128) & 255;
+    recoilMove_.clear();
+    recoilMove_.safe_walk = false;
+    recoilMs_ = 0;
+    recoilDistance_ = 0;
     pPed->playHitAnimation();
     pPed->goToState(PedInstance::pa_smHit);
     setWaitingForAnimation();
@@ -866,7 +1689,26 @@ void RecoilHitAction::doStart([[maybe_unused]] Mission *pMission, PedInstance *p
  * \param pMission Mission data
  * \param pPed The ped executing the action.
  */
-bool RecoilHitAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_unused]] Mission *pMission, PedInstance *pPed) {
+bool RecoilHitAction::doExecute( uint32_t elapsed, Mission* pMission, PedInstance* pPed )
+{
+    if ( pMission && pMission->mdpoints_ && !pPed->inVehicle( ) && pPed->isState( PedInstance::pa_smHit ) &&
+         recoilMs_ < 240 )
+    {
+        const uint32_t step = std::min( elapsed, 240 - recoilMs_ );
+        recoilMs_ += step;
+        // Local distances pending DOS measurement: ordinary hit 48, vehicle hit 128.
+        recoilDistance_ += (damage_.dtype == kDmgTypeCollision ? 128.0 : 48.0) * step / 240;
+        const int distance = static_cast<int>( recoilDistance_ );
+        if ( distance > 0 )
+        {
+            const int travelled = pPed->moveForRecoil( pMission, recoilMove_, recoilDirection_, distance );
+            recoilDistance_ -= distance;
+            if ( travelled < distance )
+            {
+                recoilMs_ = 240;
+            }
+        }
+    }
     if (isRunning()) {
         if (pPed->isState(PedInstance::pa_smHit)) {
             if (pPed->takeDamage(damage_)) {
@@ -1011,9 +1853,10 @@ bool PersuadedHitAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_un
     return true;
 }
 
-ShootAction::ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon) :
+ShootAction::ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon, bool keepMoving) :
     UseWeaponAction(kActTypeShoot, pWeapon) {
         aimedAt_ = aimedAt;
+    keepMoving_ = keepMoving;
 }
 
 void ShootAction::setAimedAt(const WorldPoint &aimedAt) {
@@ -1040,9 +1883,10 @@ bool ShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed
     if (status_ != kActStatusNotStarted) cooldownElapsed_ += elapsed;
     if (status_ == kActStatusNotStarted) {
         // TODO : stop moving only if shooting in different direction of movement
-        if (pPed->isMoving()) {
+        if (pPed->isMoving() && !keepMoving_) {
             pPed->currentAction()->suspend(pPed);
         }
+        const int movementDirection = pPed->direction();
         // Turn to target
         pPed->setDirectionTowardPosition(aimedAt_);
         // Shoot
@@ -1050,6 +1894,7 @@ bool ShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed
         fillDamageDesc(pPed, pWeapon_, dmg);
         pWeapon_->playSound();
         pWeapon_->fire(pMission, dmg, elapsed);
+        if (keepMoving_) pPed->setDirection(movementDirection);
         // change state to firing
         pPed->goToState(PedInstance::pa_smFiring);
         cooldownElapsed_ = 0;
@@ -1059,7 +1904,7 @@ bool ShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed
     } else if (status_ == kActStatusRunning) {
         // Shooting animation is finished
         pPed->leaveState(PedInstance::pa_smFiring);
-        if (pPed->isCurrentActionOfType(Action::kActTypeWalk)) {
+        if (!keepMoving_ && pPed->isCurrentActionOfType(Action::kActTypeWalk)) {
             pPed->currentAction()->resume(pMission, pPed);
         }
 

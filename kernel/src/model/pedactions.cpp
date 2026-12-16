@@ -464,7 +464,8 @@ uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW, bool autonomous
             pUseWeaponAction_ = new AutomaticShootAction(adjAimedLocW, pWeapon);
             res = ShootAction::kShootActionAutomaticShoot;
         } else {
-            pUseWeaponAction_ = new ShootAction(adjAimedLocW, pWeapon);
+            const bool movingDefence = autonomous && type() == kPedTypeCriminal && isInPanic();
+            pUseWeaponAction_ = new ShootAction(adjAimedLocW, pWeapon, movingDefence);
             res = ShootAction::kShootActionSingleShoot;
         }
 

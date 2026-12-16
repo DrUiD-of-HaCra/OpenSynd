@@ -103,6 +103,63 @@ public:
     // Reveal squad members when foreground scenery covers them.
     bool foregroundCutout( ) const { return combatOptions_[7]; }
 
+    // Check whether the settings enable civilian reactions to nearby shots.
+    bool civilianStress( ) const
+    {
+        return civilianStress_;
+    }
+
+    // Return the configured escape speed as a percentage of walking speed.
+    int npcFleeSpeed( ) const
+    {
+        return npcFleeSpeed_;
+    }
+
+    // Clamp the NPC escape speed to the supported percentage range.
+    void setNpcFleeSpeed( int percent );
+
+    // Check whether the settings enable gangster survival behavior.
+    bool criminalSurvival( ) const
+    {
+        return criminalSurvival_;
+    }
+
+    // Check whether the settings enable pedestrian reactions to visible bodies.
+    bool corpseReactions( ) const
+    {
+        return corpseReactions_;
+    }
+
+    // Check whether the settings enable looting by enemy agents.
+    bool agentLoot( ) const
+    {
+        return agentLoot_;
+    }
+
+    // Toggle looting by enemy agents.
+    void setAgentLoot( bool enabled )
+    {
+        agentLoot_ = enabled;
+    }
+
+    // Toggle pedestrian reactions to visible bodies.
+    void setCorpseReactions( bool enabled )
+    {
+        corpseReactions_ = enabled;
+    }
+
+    // Toggle gangster survival behavior.
+    void setCriminalSurvival( bool enabled )
+    {
+        criminalSurvival_ = enabled;
+    }
+
+    // Toggle civilian reactions to nearby shots.
+    void setCivilianStress( bool enabled )
+    {
+        civilianStress_ = enabled;
+    }
+
     AppContext();
     ~AppContext();
 
@@ -154,6 +211,11 @@ private:
     static BulletProfile defaultBulletProfile( int weaponType );
     std::array<BulletProfile, 6> bulletProfiles_{};
     std::array<bool, static_cast<size_t>( CombatOption::Count )> combatOptions_{true,true,false,true,true,true,true,true};
+    bool civilianStress_ = true;
+    int npcFleeSpeed_ = 250;
+    bool criminalSurvival_ = true;
+    bool corpseReactions_ = true;
+    bool agentLoot_ = true;
     bool fullscreen_;
     int windowScale_;
     bool freeScaling_ = false;

@@ -276,6 +276,7 @@ void GameplayMenu::handleRender() {
         cameraZoom_.change( 0, {384, 200}, displayOriginPt_, true );
         map_renderer_.render( displayOriginPt_, cameraZoom_ );
     }
+    drawVehicleOccupancy( );
     if ( selectionBoxActive_ )
     {
         const int left = (std::min)( selectionBoxStart_.x, selectionBoxEnd_.x );
@@ -379,6 +380,8 @@ void GameplayMenu::handleLeave()
     EventManager::remove_listener(handleAgentWarned_);
     EventManager::remove_listener(handleMissionEnded_);
 
+    inspectedVehicles_.clear( );
+    vehicleInspectionRefresh_ = {};
     selection_.clear();
 
     tick_count_ = 0;
@@ -682,12 +685,27 @@ void GameplayMenu::handleClickOnMap(Point2D point, int button) {
             default:
                 break;
             }
-        } else if (mission_->getWalkable(mapPt)) {
-            aimCursorLatched_ = false;
-            selection_.moveTo(mapPt, ctrl);
         }
-        handleMouseMotion( point, 0 );
+        else
+        {
+            const auto requested = mapPt;
+            if ( mission_->getWalkable( mapPt ) )
+            {
+                aimCursorLatched_ = false;
+                selection_.moveTo( mapPt, ctrl );
+            }
+            else if ( selection_.moveVehiclesTo( requested, ctrl ) )
+            {
+                aimCursorLatched_ = false;
+            }
+        }
     } else if (button == kMouseRightButton) {
+        auto *leader=selection_.leader();
+        if (auto *car=dynamic_cast<fs_knl::GenericCar *>(target_); car && leader &&
+            (!leader->selectedWeapon() || !leader->selectedWeapon()->canShoot())) {
+            selection_.hijackVehicle(car);
+            return;
+        }
         fs_knl::WorldPoint aimedAtLocW;
         if (getAimedAt(point.x, point.y, &aimedAtLocW)) {
             aimCursorLatched_ = g_Ctx.aimCursor( );
@@ -711,12 +729,17 @@ void GameplayMenu::handleClickOnMinimap(Point2D point) {
     if ( !selection_.leader( ) || pt.tx < 0 || pt.ty < 0 || pt.tx >= mission_->mmax_x_ || pt.ty >= mission_->mmax_y_ )
         return;
     pt.tz = selection_.leader()->tileZ();
+    const auto requested = pt;
     if (mission_->getWalkableClosestByZ(pt))
     {
         // Destination is walkable so go
         aimCursorLatched_ = false;
         selection_.moveTo( pt, false, mission_ );
-     }
+    }
+    else if ( selection_.moveVehiclesTo( requested, false, true ) )
+    {
+        aimCursorLatched_ = false;
+    }
 }
 
 /*!
@@ -1037,6 +1060,128 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
     return consumed;
 }
 
+
+// Draw visible seats in screen coordinates after zooming the map.
+void GameplayMenu::drawVehicleOccupancy( )
+{
+    if ( !mission_ )
+    {
+        return;
+    }
+    auto* font = getMenuFont( fs_eng::FontManager::SIZE_1 );
+    if ( !font )
+    {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now( );
+    if ( inspectedVehicles_.size( ) != mission_->numVehicles( ) ||
+         now - vehicleInspectionRefresh_ >= std::chrono::milliseconds( 200 ) )
+    {
+        inspectedVehicles_.assign( mission_->numVehicles( ), 0 );
+        for ( size_t i = 0; i < mission_->numVehicles( ); ++i )
+        {
+            auto* car = dynamic_cast<fs_knl::GenericCar*>( mission_->vehicle( i ) );
+            if ( !car || !car->isAlive( ) || !car->isDrawable( ) )
+            {
+                continue;
+            }
+            for ( size_t slot = 0; slot < fs_knl::Squad::kMaxSlot; ++slot )
+            {
+                if ( car->canInspectOccupants( mission_, mission_->getSquad( )->member( slot ) ) )
+                {
+                    inspectedVehicles_[i] = 1;
+                    break;
+                }
+            }
+        }
+        vehicleInspectionRefresh_ = now;
+    }
+    const auto origin = cameraZoom_.renderOrigin( displayOriginPt_ );
+    const auto black = menu_manager_->kMenuColorBlack;
+    const auto yellow = menu_manager_->kMenuColorYellow;
+    const auto ourSlot = [&]( fs_knl::PedInstance* ped )
+    {
+        for ( size_t slot = 0; slot < fs_knl::Squad::kMaxSlot; ++slot )
+        {
+            if ( ped && mission_->getSquad( )->member( slot ) == ped )
+            {
+                return int( slot ) + 1;
+            }
+        }
+        return 0;
+    };
+    const int cell = (std::max)( { 14, font->textWidth( "4", false ) + 6, font->textHeight( false ) + 4 } );
+    const int side = cell * 2 + 1;
+    for ( size_t i = 0; i < mission_->numVehicles( ); ++i )
+    {
+        auto* car = dynamic_cast<fs_knl::GenericCar*>( mission_->vehicle( i ) );
+        if ( !car || !car->isAlive( ) || !car->isDrawable( ) ||
+             (!inspectedVehicles_[i] && !car->containsOurAgents( )) )
+        {
+            continue;
+        }
+        Point2D projected;
+        mission_->get_map( )->tileToScreenPoint( car->position( ), &projected );
+        projected.x = 129 + int( std::floor( (projected.x-origin.x) * cameraZoom_.scale( ) ) );
+        projected.y = int(
+            std::floor( (projected.y - origin.y -
+                          (car->tileZ( ) * 128 + car->offZ( )) * fs_eng::Tile::kTileHeight / (3*128) +
+                          fs_eng::Tile::kTileHeight / 3) *
+                        cameraZoom_.scale( ) ) );
+        if ( projected.x < 129 || projected.x >= 640 || projected.y < 0 || projected.y >= 400 )
+        {
+            continue;
+        }
+        std::vector<fs_knl::PedInstance*> occupants;
+        if ( car->getDriver( ) )
+        {
+            occupants.push_back( car->getDriver( ) );
+        }
+        for ( auto* ped : car->passengers( ) )
+        {
+            if ( ped != car->getDriver( ) )
+            {
+                occupants.push_back( ped );
+            }
+        }
+        const int left = std::clamp( projected.x - side / 2, 132, 638 - side );
+        const int top = std::clamp( projected.y - side - 16, 3, 398 - side );
+        g_System.drawFillRect( { left, top }, side, side, black );
+        g_System.drawRect( { left, top }, side, side, menu_manager_->kMenuColorGrey );
+        g_System.drawVLine( { left + cell, top }, side, menu_manager_->kMenuColorGrey );
+        g_System.drawHLine( { left, top + cell }, side, menu_manager_->kMenuColorGrey );
+        for ( size_t seat = 0; seat < (std::min)( occupants.size( ), size_t{ 4 } ); ++seat )
+        {
+            auto* ped = occupants[seat];
+            const int x = left + int( seat % 2 ) * cell + 1;
+            const int y = top + int( seat / 2 ) * cell + 1;
+            if ( const int slot = ourSlot( ped ) )
+            {
+                g_System.drawRect( { x, y }, cell - 1, cell - 1, yellow );
+                const auto number = std::to_string( slot );
+                font->drawText( x + (cell - 1 - font->textWidth( number, false )) / 2,
+                                y + (cell - 1 - font->textHeight( false )) / 2, number, true, false );
+            }
+            else
+            {
+                fs_eng::FSColor color{ 128, 128, 128, 255 };
+                if ( ped->type( ) == fs_knl::PedInstance::kPedTypeCivilian )
+                {
+                    color = { 240, 240, 240, 255 };
+                }
+                else if ( ped->type( ) == fs_knl::PedInstance::kPedTypePolice )
+                {
+                    color = { 48, 96, 240, 255 };
+                }
+                else if ( ped->type( ) == fs_knl::PedInstance::kPedTypeAgent )
+                {
+                    color = { 224, 40, 40, 255 };
+                }
+                g_System.drawFillRect( { x, y }, cell - 1, cell - 1, color );
+            }
+        }
+    }
+}
 
 void GameplayMenu::drawSelectAllButton() {
     // 64x10

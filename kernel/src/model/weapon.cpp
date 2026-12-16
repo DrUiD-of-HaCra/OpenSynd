@@ -378,6 +378,14 @@ void WeaponInstance::deactivate() {
 void WeaponInstance::fire(Mission *pMission, DamageToInflict &dmg, uint32_t elapsed) {
     if (pOwner_) playerOrigin_ = pOwner_->isPlayerTeam();
     dmg.playerOrigin = playerOrigin_;
+    if (pMission && pOwner_ && canShoot() && ammoRemaining() > 0) {
+        for (size_t i = 0; i < pMission->numPeds(); ++i) {
+            auto *ped = pMission->ped(i);
+            if ((ped->type() == PedInstance::kPedTypeCivilian ||
+                 ped->type() == PedInstance::kPedTypeCriminal) && ped != pOwner_)
+                ped->behaviour().handleBehaviourEvent(Behaviour::kBehvEvtGunshot, pOwner_);
+        }
+    }
     if (canShoot() && pOwner_) {
         LOG(Log::k_FLG_GAME, "Combat", "fire",
             ("source=%u ours=%d weapon=%d ammo=%d aim=(%d,%d,%d)\n",

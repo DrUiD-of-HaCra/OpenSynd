@@ -29,6 +29,7 @@
 #include <assert.h>
 
 #include "fs-utils/log/log.h"
+#include "fs-engine/appcontext.h"
 #include "fs-kernel/mgr/agentmanager.h"
 #include "fs-kernel/mgr/modmanager.h"
 
@@ -252,6 +253,7 @@ void PedManager::initPolice(PedInstance *pPed) {
     pPed->setBaseModAcc(0.4);
 
     pPed->behaviour().addComponent(new PoliceBehaviourComponent());
+    pPed->behaviour().addComponent(new CorpseReactionComponent());
 }
 
 /*!
@@ -268,7 +270,13 @@ void PedManager::initCivilian(PedInstance *pPed) {
     pPed->setTimeBeforeCheck(600);
     pPed->setBaseModAcc(0.2);
 
-    pPed->behaviour().addComponent(new PanicComponent());
+    if (g_Ctx.civilianStress())
+        pPed->behaviour().addComponent(new CivilianStressComponent());
+    else
+        pPed->behaviour().addComponent(new PanicComponent());
+    if (g_Ctx.civilianStress())
+        pPed->behaviour().addComponent(new WeaponThreatComponent());
+    pPed->behaviour().addComponent(new CorpseReactionComponent());
 }
 
 /*!
@@ -283,6 +291,12 @@ void PedManager::initCriminal(PedInstance *pPed) {
     pPed->setObjGroupID(6);
     pPed->setTimeBeforeCheck(500);
     pPed->setBaseModAcc(0.2);
+    if (g_Ctx.criminalSurvival()) {
+        pPed->behaviour().addComponent(new CivilianStressComponent());
+        pPed->behaviour().addComponent(new CriminalSurvivalComponent());
+        pPed->behaviour().addComponent(new WeaponThreatComponent());
+    }
+    pPed->behaviour().addComponent(new CorpseReactionComponent());
 }
 
 }

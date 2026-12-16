@@ -243,6 +243,10 @@ public:
     void draw(const Point2D &screenPos) override;
 
     void handleHit(DamageToInflict &d) override;
+    //! Local traffic model: alternating axes, with an all-stop transition.
+    bool allowsTraffic(bool alongX) const {
+        return animOffset_ == (alongX ? 0 : 2);
+    }
 
 protected:
     void doUpdateState(uint32_t elapsed) override;

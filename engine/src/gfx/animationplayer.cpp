@@ -78,6 +78,7 @@ uint16_t AnimationPlayer::addAnimation(uint16_t framesAnimation, AnimationMode m
  * @return True if animation of given id has been found
  */
 bool AnimationPlayer::play(uint16_t mapObjectAnimationId, uint8_t startFrame, uint32_t newMaxPlayTime) {
+    reverse_ = false;
     if (mapObjectAnimationId < animations_.size()) {
         loadAnimation(mapObjectAnimationId, newMaxPlayTime);
         currentAnimationId_ = mapObjectAnimationId;
@@ -166,6 +167,7 @@ void AnimationPlayer::resetAnimation() {
  * @brief 
  */
 void AnimationPlayer::reset() {
+    reverse_ = false;
     resetAnimation();
     currentAnimationId_ = 0;
     currentAnimation_.framesAnimation = 0;
@@ -180,6 +182,7 @@ void AnimationPlayer::reset() {
  * @param animOffset An offset to apply to current animationId to get animation to draw
  */
 void AnimationPlayer::draw(const Point2D &screenPos, uint16_t animOffset) {
-    g_AnimMgr.drawFrame(currentAnimation_.framesAnimation + animOffset, frame_, screenPos);
+    g_AnimMgr.drawFrame(currentAnimation_.framesAnimation + animOffset,
+        reverse_ ? lastFrame_ - frame_ : frame_, screenPos);
 }
 }

@@ -27,6 +27,7 @@
 #include "fs-utils/common.h"
 #include "fs-utils/log/log.h"
 #include "fs-engine/gfx/animationmanager.h"
+#include "fs-engine/gfx/emissive.h"
 #include "fs-engine/events/event.h"
 #include "fs-engine/system/system.h"
 #include "fs-engine/appcontext.h"
@@ -96,8 +97,7 @@ bool PedInstance::isImmunedToPanic() {
 }
 
 bool PedInstance::isInPanic() {
-    // TODO : find a way to know if he's panicking
-    return false;
+    return inPanic_ && !isImmunedToPanic();
 }
 
 bool PedInstance::switchActionStateTo(uint32_t as) {
@@ -809,6 +809,10 @@ void PedInstance::playDyingAnimation() {
     animationPlayer_->play(animations_.dyingAnimation);
 }
 
+void PedInstance::playGetUpAnimation() {
+    animationPlayer_->playReverse(animations_.dyingAnimation);
+}
+
 void PedInstance::playDeadAnimation() {
     animationPlayer_->play(animations_.deadAnimation);
 }
@@ -857,6 +861,12 @@ void PedInstance::draw(const Point2D &screenPos) {
     Weapon::WeaponAnimIndex weapon_idx =
         selectedWeapon() ? selectedWeapon()->index() : Weapon::Unarmed_Anim;
     Point2D posWithOffs = addOffs(screenPos);
+
+    if (animationPlayer_->isCurrentAnimation(animations_.walkBurnAnimation) ||
+        animationPlayer_->isCurrentAnimation(animations_.dyingBurnAnimation)) {
+        fs_eng::collectFireLight(pos_.tx+pos_.ox/256.0,pos_.ty+pos_.oy/256.0,
+            pos_.tz+pos_.oz/128.0+0.4,id(),1.25,0.75);
+    }
 
     if (animationPlayer_->isCurrentAnimation(animations_.standAnimations[weapon_idx])) {
         animationPlayer_->draw(posWithOffs, getDiscreteDirection());
@@ -1106,7 +1116,7 @@ void PedInstance::handleHit(DamageToInflict &d) {
         insertHitAction(d);
 
         // Alert behaviour
-        behaviour_.handleBehaviourEvent(Behaviour::kBehvEvtHit);
+        behaviour_.handleBehaviourEvent(Behaviour::kBehvEvtHit, &d);
     }
 }
 
@@ -1120,6 +1130,7 @@ void PedInstance::handleDeath(const DamageToInflict &damage) {
     switchActionStateTo(PedInstance::pa_smDead);
 
     switch (damage.dtype) {
+        case kDmgTypeCollision:
         case kDmgTypeBullet:
             //setDrawnAnim(PedInstance::ad_DieAnim);
             dropAllWeapons();
@@ -1148,6 +1159,11 @@ void PedInstance::handleDeath(const DamageToInflict &damage) {
     }
 
     updatePersuadedRelations(g_missionCtrl.mission()->getSquad());
+
+    if (damage.d_owner && damage.d_owner != this && damage.d_owner->is(MapObject::kNaturePed)) {
+        auto *killer = static_cast<PedInstance *>(damage.d_owner);
+        killer->behaviour().handleBehaviourEvent(Behaviour::kBehvEvtKilledPed, this);
+    }
 
     // send an event to alert agent died
     if (isOurAgent()) {
@@ -1329,10 +1345,6 @@ void PedInstance::setIPAAmount(IPAStim::IPAType ipaType, uint8_t percentage) {
  * ipa, etc.
  */
 int PedInstance::applySpeedModifier(int speed) {
-    if (isInPanic()) {
-        return 256;
-    }
-    
     float speed_new = static_cast<float>(speed) * getSpeedMultiplier();
 
     int weight_max = getMaxWeight();
@@ -1357,6 +1369,7 @@ int PedInstance::applySpeedModifier(int speed) {
         //speed_new >>= 1;
     }
 
+    if (isInPanic()) speed_new *= g_Ctx.npcFleeSpeed() / 100.0f; // Local NPC model, not DOS.
     return static_cast<int>(speed_new);
 }
 

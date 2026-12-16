@@ -22,6 +22,7 @@
 
 #include "fs-kernel/model/ped.h"
 #include "fs-kernel/model/vehicle.h"
+#include "fs-kernel/mgr/missionmanager.h"
 #include "fs-kernel/model/mission.h"
 
 
@@ -254,9 +255,42 @@ void SquadSelection::followPed(fs_knl::PedInstance *pPed) {
     }
 }
 
+// Send the closest eligible agent to take the driver seat.
+bool SquadSelection::hijackVehicle( fs_knl::GenericCar* car )
+{
+    auto* mission = fs_knl::MissionManager::singletonPtr( ) ? g_missionCtrl.mission( ) : nullptr;
+    if ( !car || !car->canBeHijacked( mission ) )
+    {
+        return false;
+    }
+    fs_knl::PedInstance* actor = nullptr;
+    double nearest = 1e30;
+    for ( auto it = begin( ); it != end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( !ped->isAlive( ) || ped->inVehicle( ) ||
+             (ped->selectedWeapon( ) && ped->selectedWeapon( )->canShoot( )) )
+        {
+            continue;
+        }
+        const double distance = ped->distanceToPosition( fs_knl::WorldPoint( car->position( ) ) );
+        if ( distance < nearest )
+        {
+            nearest = distance;
+            actor = ped;
+        }
+    }
+    if ( !actor )
+    {
+        return false;
+    }
+    actor->addMovementAction( new fs_knl::HijackVehicleAction( car ), false );
+    return true;
+}
+
 /*!
  * Selected agents enter or leave the given vehicle.
- * - if he is in the vehicle, the vehicle stops and he gets out. It only works
+ * - if already aboard, leave the vehicle. Only the driver stops the car. It only works
  *    with cars : Trains automatically drop their passengers.
  * - else he gets in the given vehicle.
  * \param pVehicle The vehicle
@@ -269,11 +303,12 @@ void SquadSelection::enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addActi
         fs_knl::PedInstance *pAgent = *it;
 
         if (pVehicle->isCar() && pAgent->inVehicle() == pVehicle) {
-            // First stop the car
-            if (pVehicle->speed() != 0) {
-                pVehicle->clearDestination();
-                fs_knl::GenericCar *pCar = dynamic_cast<fs_knl::GenericCar *>(pVehicle);
-                pCar->getDriver()->destroyAllActions();
+            // Leaving a passenger seat must preserve the driver's route.
+            auto* car = static_cast<fs_knl::GenericCar*>( pVehicle );
+            if ( car->isDriver( pAgent ) && car->hasDestination( ) )
+            {
+                car->clearDestination( );
+                pAgent->destroyAllActions( );
             }
 
             // then drop passenger
@@ -289,6 +324,29 @@ void SquadSelection::enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addActi
     }
 }
 
+// Route selected drivers without cancelling orders on foot.
+bool SquadSelection::moveVehiclesTo( const fs_knl::TilePoint& mapPt, bool addAction, bool preciseDestination )
+{
+    bool issued = false;
+    for ( auto it = begin( ); it != end( ); ++it )
+    {
+        auto* agent = *it;
+        auto* car = dynamic_cast<fs_knl::GenericCar*>( agent->inVehicle( ) );
+        if ( !car || !agent->isAlive( ) || !car->isDriver( agent ) )
+        {
+            continue;
+        }
+        // Main-map input is projected; minimap input is already world XY.
+        const int projection = preciseDestination ? 0 : 128 * (car->tileZ( ) - 1);
+        const int targetX = mapPt.tx * 256 + mapPt.ox + projection;
+        const int targetY = mapPt.ty * 256 + mapPt.oy + projection;
+        fs_knl::TilePoint destination( targetX / 256, targetY / 256, 0, targetX % 256, targetY % 256 );
+        agent->addActionDriveVehicle( car, destination, addAction );
+        issued = true;
+    }
+    return issued;
+}
+
 /*!
  * Tells every agents in the selection to go to the given point.
  * Agents in a drivable vehicle will use vehicle and other will walk.
@@ -297,6 +355,7 @@ void SquadSelection::enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addActi
  * false to set as the only action.
  */
 void SquadSelection::moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission ) {
+    moveVehiclesTo( mapPt, addAction, minimapMission != nullptr );
     int centerX = 0;
     int centerY = 0;
     const int count = static_cast<int>( size( ) );
@@ -312,27 +371,7 @@ void SquadSelection::moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::M
     {
         fs_knl::PedInstance *pAgent = *it;
         fs_knl::Vehicle *pVehicle = pAgent->inVehicle();
-        if (pVehicle) {
-            if (pVehicle->isCar()) {
-                // Agent is in drivable vehicle
-                fs_knl::GenericCar *pCar = dynamic_cast<fs_knl::GenericCar *>(pVehicle);
-                if (pCar->isDriver(pAgent))
-                {
-                    int stx = mapPt.tx;
-                    int sty = mapPt.ty;
-                    //int sox = ox;
-                    //int soy = oy;
-                    stx = mapPt.tx * 256 + mapPt.ox + 128 * (pVehicle->tileZ() - 1);
-                    //sox = stx % 256;
-                    stx = stx / 256;
-                    sty = mapPt.ty * 256 + mapPt.oy + 128 * (pVehicle->tileZ() - 1);
-                    //soy = sty % 256;
-                    sty = sty / 256;
-                    fs_knl::TilePoint posT = fs_knl::TilePoint(stx, sty, 0, 128, 128);
-                    pAgent->addActionDriveVehicle(pCar, posT, addAction);
-                }
-            }
-        } else {
+        if (!pVehicle) {
             fs_knl::TilePoint tmpPosT = mapPt;
 
             if (size() > 1) {

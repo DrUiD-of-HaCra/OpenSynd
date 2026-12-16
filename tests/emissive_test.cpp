@@ -645,6 +645,23 @@ void gouraudEmission( )
 }
 
 // Check the placement and reach of vehicle headlight sources.
+void vehicleHeadlights( )
+{
+    using namespace fs_eng;
+    EmissionFrame frame( 16, 16, 0, 0, false, true, false, false );
+    frame.addVehicleHeadlight( 4, 4, 1, 1, 0 );
+    const FlatLightReceiver road{ 4, 4, 1, ReceiverSurface::Plane };
+    check( frame.lightAtPoint( road, 0.2, { 5, 4, 1 } ) > 0.8, "near road has a bright headlight core" );
+    check( frame.lightAtPoint( road, 0.2, { 6, 4, 1 } ) > 0.2f, "headlight reaches the second tile ahead" );
+    check( frame.lightAtPoint( road, 0.2, { 7, 4, 1 } ) == 0.2f,
+           "headlight ends after two tiles from the lamp" );
+    check( frame.lightAtPoint( road, 0.2, { 3, 4, 1 } ) == 0.2f,
+           "headlight does not illuminate behind the vehicle" );
+    frame.sources.clear( );
+    frame.sceneryLights = false;
+    frame.addVehicleHeadlight( 4, 4, 1, 1, 0 );
+    check( frame.sources.empty( ), "vehicle lamps respect scenery daytime switching" );
+}
 
 // Independent binary64 reference for P125. Includes arbitrary sample positions,
 // map-edge coordinates, elevated fixtures and directional headlights.
@@ -801,6 +818,7 @@ int main( )
     fs_eng::SceneLighting::instance( ).environment.enabled = 0;
     floatLightPrecision( );
     firePhasePrecision( );
+    vehicleHeadlights( );
     gouraudEmission( );
     daylightEmission( );
     projectileDayGlow( );

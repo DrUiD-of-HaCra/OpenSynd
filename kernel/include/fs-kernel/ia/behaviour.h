@@ -23,6 +23,7 @@
 #define IA_BEHAVIOUR_H_
 
 #include <list>
+#include <set>
 
 #include "fs-utils/misc/timer.h"
 #include "fs-kernel/ia/actions.h"
@@ -50,8 +51,14 @@ public:
         kBehvEvtPersuadotronActivated,
         //! An agent has deactivated his Persuadotron
         kBehvEvtPersuadotronDeactivated,
-        //! An ped has been hit
+        //! A ped has been hit; optional synchronous DamageToInflict context.
         kBehvEvtHit,
+        //! This ped killed another ped; synchronous victim context, after equipment drop.
+        kBehvEvtKilledPed,
+        //! Actual shot; context is the firing ped (synchronous, not retained).
+        kBehvEvtGunshot,
+        //! Terminal bullet/laser contact; synchronous ProjectileImpact context.
+        kBehvEvtProjectileImpact,
         //! A ped has shown his weapon
         kBehvEvtWeaponOut,
         //! A ped has cleared his weapon
@@ -68,6 +75,11 @@ public:
         PedInstance *pPed;
         BehaviourEventType evtType;
         void *pCtxt;
+    };
+
+    struct ProjectileImpact {
+        PedInstance *source;
+        WorldPoint position;
     };
 
     struct BehaviourParam {
@@ -212,12 +224,59 @@ private:
     fs_utl::Timer checkWeaponTimer_;
 };
 
-/*!
- * Component for civilians who can panic when a gun is out.
- * Civilians in cars and which have scripted actions don't panic.
- * Civilians who have this component should only have one defaut action:
- * walk continuously.
- */
+// Optional provisional gunshot response for ordinary, non-scripted civilians.
+class CivilianStressComponent : public BehaviourComponent {
+public:
+    void execute(const Behaviour::BehaviourParam &param) override;
+    void handleBehaviourEvent(const Behaviour::BehaviourEvent &event) override;
+private:
+    uint32_t remainingMs_ = 0;
+    WorldPoint threat_{};
+    void faceAway(PedInstance *ped);
+};
+
+// Local criminal model: collect encountered guns and defend without pursuing.
+class CriminalSurvivalComponent : public BehaviourComponent {
+public:
+    void execute(const Behaviour::BehaviourParam &param) override;
+    void handleBehaviourEvent(const Behaviour::BehaviourEvent &event) override;
+private:
+    uint32_t pickupMs_ = 0;
+    uint32_t reactionMs_ = 0;
+    uint16_t threatId_ = 0;
+    bool hasThreat_ = false;
+};
+
+// Local, calm response to a visible player pointing a gun at a free walker.
+class WeaponThreatComponent : public BehaviourComponent {
+public:
+    void execute(const Behaviour::BehaviourParam &param) override;
+private:
+    uint32_t scanMs_ = 0, turnMs_ = 0, holsterMs_ = 0;
+    uint16_t sourceId_ = 0, drawnWeaponId_ = 0;
+    bool drewWeapon_ = false;
+};
+
+// Local AI model: remember seen corpses and briefly react.
+class CorpseReactionComponent : public BehaviourComponent {
+public:
+    void execute(const Behaviour::BehaviourParam &param) override;
+    void handleBehaviourEvent(const Behaviour::BehaviourEvent &event) override;
+private:
+    enum Phase { Idle, Look, Travel, Flee } phase_ = Idle;
+    std::set<uint16_t> seen_;
+    uint32_t scanMs_ = 0, phaseMs_ = 0, lookMs_ = 0;
+    int point_ = 0;
+    WorldPoint center_{};
+    MovementAction *savedAction_ = nullptr; // Compare before use; combat may replace it.
+    DirMoveType fleeDirection_{};
+    bool gunWasSelected_ = false;
+    void finish(PedInstance *ped, bool keepStress = false);
+    void startFlee(PedInstance *ped);
+    void nextPolicePoint(Mission *mission, PedInstance *ped);
+};
+
+// Legacy response to a drawn weapon; used with civilian_stress=false.
 class PanicComponent : public BehaviourComponent {
 public:
     //! Range for looking for armed ped
@@ -289,7 +348,8 @@ private:
         //! after waiting, check if police should go on patrol again
         kPoliceStatusCheckReengageOrDefault,
         //! Police ped is going away from vehicle
-        kPoliceStatusOutOfVehicle
+        kPoliceStatusOutOfVehicle,
+        kPoliceStatusEngageAttacker
     };
 
     PoliceStatus status_;
@@ -314,7 +374,7 @@ public:
 private:
     //! looking for the nearest player agent
     PedInstance * findPlayerAgent(Mission *pMission, PedInstance *pPed);
-    void followAndShootTarget(PedInstance *pPed, PedInstance *pArmedGuy);
+    void followAndShootTarget(PedInstance *pPed, PedInstance *pArmedGuy, bool retaliating = false);
 private:
     static const int kEnemyScoutDistance;
 
@@ -328,13 +388,19 @@ private:
         kHostileStatusFollowAndShoot,
         //! When target is dead, wait some time
         kHostileStatusPendingEndFollow,
+        kHostileStatusLoot,
         //! after waiting, check if ped go back to default
         kHostileStatusCheckForDefault
     };
 
     PlayerHostileStatus status_;
     /*! The ped that the owner has targeted and potentially is shooting at.*/
-    PedInstance *pTarget_;
+    PedInstance *pTarget_ = nullptr;
+    uint16_t attackerId_ = 0;
+    bool retaliationPending_ = false;
+    std::set<uint16_t> attackers_;
+    bool lootPending_ = false;
+    WorldPoint lootCenter_{};
 };
 
 }
