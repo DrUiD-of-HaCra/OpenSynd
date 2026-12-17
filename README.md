@@ -5,10 +5,10 @@
 [About](#about) · [Original game data](#original-game-data) · [Build and run](#build-and-run-on-windows) · [Credits](#license-and-credits)
 
 <p align="center">
-  <a href="https://druid-of-hacra.github.io/devlog/the-same-street-after-dark/">
-    <img src="https://druid-of-hacra.github.io/assets/images/stage6/midnight-streetlamp.gif" alt="Rain falls by a glowing streetlamp in the Midwest as two shots cross the road at midnight.">
+  <a href="https://druid-of-hacra.github.io/devlog/whos-driving/">
+    <img src="https://druid-of-hacra.github.io/assets/images/stage7/four-seats.gif" alt="Four agents board a car and drive down a rain-soaked street in Central Europe.">
   </a><br>
-  <em>Midwest, 00:00 · 1.5× zoom · Real-time playback, pistol speed set to 8 tiles/s for this demonstration.</em>
+  <em>Central Europe at midnight · 1.5× zoom · Rain preview, real-time playback.</em>
 </p>
 
 ## Contents
@@ -50,10 +50,17 @@ greatest games of all time.
 
 ## Current stage
 
-OpenSynd 0.9.5 is the local Stage 7 review build for Windows x64. I started
+OpenSynd 0.9.5 is the Stage 7 Windows x64 pre-release. I started
 work on OpenSynd in September and am sharing it in stages.
 
 ### Stage 7 living city
+
+<p align="center">
+  <a href="https://druid-of-hacra.github.io/devlog/whos-driving/">
+    <img src="https://druid-of-hacra.github.io/assets/images/stage7/four-seats.gif" alt="Four agents board a car and drive down a rain-soaked street in Central Europe.">
+  </a><br>
+  <em>Central Europe at midnight · 1.5× zoom · Rain preview, real-time playback.</em>
+</p>
 
 - A pedestrian can turn away from an armed agent without breaking into a run.
   Nearby shots and impacts can send civilians running, even if the shooter
@@ -81,8 +88,13 @@ The switches civilian_stress, criminal_survival, corpse_reactions and
 agent_loot default to true. Set npc_flee_speed to a percentage from 100
 to 500. The default is 250.
 
-Review note: the test for a calm gangster selecting a newly collected
-item is still open.
+**Known issue P126**
+
+- A calm gangster picks up a weapon but leaves it holstered. One test
+  expects the gangster to equip it immediately and fails.
+- We plan to resolve this in Stage 8.
+
+[Watch the squad board a car, pedestrians scatter and traffic pass at midnight](https://druid-of-hacra.github.io/devlog/whos-driving/).
 
 ### Stage 6 lighting and weather
 
@@ -269,13 +281,9 @@ and the source headers.
 
 ## Download and run on Windows
 
-For the local review, extract OpenSynd-0.9.5-Windows-x64-review.zip into
-a fresh directory and follow the setup instructions below. The latest
-public build is still Stage 6.
-
-- Download **OpenSynd-0.9.4-Windows-x64.zip** from the
-  [0.9.4 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.4).
-- Extract the whole ZIP to a writable folder, for example `C:\Games\OpenSynd-0.9.4`.
+- Download **OpenSynd-0.9.5-Windows-x64.zip** from the
+  [0.9.5 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.5).
+- Extract the whole ZIP to a writable folder, for example `C:\Games\OpenSynd-0.9.5`.
 - Requires Windows 10/11 x64 and the latest
   [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
 - Edit `freesynd.ini` in the extracted folder. Set `data_dir` to the full path of
