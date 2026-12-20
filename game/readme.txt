@@ -30,7 +30,7 @@ greatest games of all time.
 CURRENT STAGE
 -------------
 
-OpenSynd 0.9.6 is the local Stage 8 Windows x64 test build. I started
+OpenSynd 0.9.6 is the Stage 8 Windows x64 pre-release. I started
 work on OpenSynd in September and am sharing it in stages.
 
 Stage 8 testing and replays
@@ -76,8 +76,8 @@ Watching a recording
   state from before the live mission. Its interrupted progress is lost.
   Replay results do not advance the campaign.
 - Use the same build and game data. Each tick is checked. An older Iraq
-  recording diverges at tick 1831 on the old simulation (P122). Later
-  changes to driving can invalidate it even earlier. Cheats invalidate a
+  recording (P122) diverges at tick 1831 on the original build and at
+  tick 1 in 0.9.6 after changes to driving. Record a fresh session. Cheats invalidate a
   recording. Test levels and campaign menus are outside the recorder.
 
 Inspecting the scene
@@ -97,6 +97,9 @@ Inspecting the scene
   from the extracted folder. Try test.ai on, test.move ID X Y or
   test.shoot shooterID targetID with visible IDs. Use test.reset to
   restart the scene and test.save or test.load for a test layout.
+
+Stage 8 footage at https://druid-of-hacra.github.io/devlog/a-second-look/
+Full console reference below or at https://druid-of-hacra.github.io/assets/opensynd-0.9.6-console.txt
 
 Stage 7 living city
 
@@ -286,7 +289,8 @@ and the source headers.
 DOWNLOAD AND RUN ON WINDOWS
 ---------------------------
 
-- Use the supplied Stage 8 Windows x64 review ZIP for this build.
+- Download OpenSynd-0.9.6-Windows-x64.zip from
+  https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.6
 - Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.6.
 - Requires Windows 10/11 x64 and the latest
   Microsoft Visual C++ x64 Redistributable: https://aka.ms/vc14/vc_redist.x64.exe.
@@ -326,6 +330,357 @@ The existing freesynd.ini and user/save configuration names are retained.
 For a Debug build, pass -Configuration Debug to both scripts.
 To build and run the automated tests, use .\build.ps1 -Test.
 Linux and macOS have not been tested for this snapshot.
+
+OpenSynd 0.9.6 console reference
+================================
+
+Press the key below Esc (grave accent on a US keyboard) to open the console.
+Use Tab for suggestions, Enter to submit and Esc to close. Type help in a
+mission for the current list or help debug.replay for one command.
+
+The list covers 41 registered commands, 86 settings and the @file syntax.
+Square brackets mark optional arguments. Choose one option separated by |.
+Replace placeholders such as ID or <value> with your own values.
+
+Try these in a campaign mission, one line at a time.
+
+    debug.id on
+    debug.agent slot:1
+    debug.pathfinding ped:0
+    debug.record
+    debug.record stop
+    debug.replay again
+
+Close the console to watch playback. Use a matching game build and data.
+For a setting, try get video.max_fps or set video.max_fps 60. The short form
+video.max_fps 60 also works. The test.* commands require --test-level.
+Use cheats.* outside missions and make a backup before changing a campaign.
+
+Console basics
+--------------
+
+clear
+    Clear console display
+get <setting>
+    Read a setting.
+help [name]
+    List commands and settings
+set <setting> <value>
+    Apply immediately
+@file
+    Run a console script beside the executable. The .txt extension is
+    optional.
+
+Mission recordings
+------------------
+
+debug.record [stop|status]
+    Save this campaign mission from its start
+debug.replay <session-N|directory|again|step|loop|status|stop>
+    Replay mission orders. Esc exits playback.
+debug.replay.speed <0.1..16>
+    Adjust playback speed while preserving the original simulation steps
+
+Inspection and performance
+--------------------------
+
+debug.agent [on|off|slot:1..4|ped:ID|ID]
+    Draw sight/weapon ranges, movement, spread and meters
+debug.capture [cancel]
+    Capture next mission lighting frame after closing console
+debug.gouraud [on|off]
+    Inspect the Gouraud shading of the face under the cursor.
+debug.id [on|off]
+    IDs above peds and vehicles
+debug.lighting [on|off]
+    Inspect the lighting at the pixel under the cursor.
+debug.lights [on|off]
+    Show light sources.
+debug.output [on|off]
+    Toggle live log panel at bottom
+debug.pathfinding [all|off|ped:ID|vehicle:ID|ID]
+    Routes and last query. A bare ID selects ped
+debug.tile [on|off]
+    Tile ID/XYZ/type, lighting probe and source lines under cursor
+debug.visibility [on|off|slot:1..4|ped:ID|ID]
+    Horizontal shooting visibility clipped by tiles and objects
+render.digest
+    Log next lit-map RGB, ownership and emission hashes
+render.profile [30..3600 frames]
+    Capture render stages to a new CSV
+stat unit|game|audio|world|lights|shadows|weather
+    Toggle a panel. For agents use stat agent [slot:1..4|ped:ID|ID|off].
+stat.report
+    Report latest timing window in milliseconds
+
+Light, weather and weapon commands
+----------------------------------
+
+env.original
+    Restore original palette and disable day/night/weather (agent lights
+    unchanged)
+gameplay.bullets.save
+    Save bullet profiles and flying_bullets to user.conf
+lights.emission_reload
+    Reload emissive defaults and optional emissive-lights.conf in data/ref
+lights.shadow_reload
+    Reload tile shadow defaults and optional tile-shadows.conf in data/ref
+lights.shadow_tile ID [auto|none|box|floor|roof|rail|stair_sn|stair_ns|stair_ew|stair_we]
+    Inspect/change shadow shape for tile ID (session only)
+lights.test 0..5
+    Choose off, single, dither, squad, single shadows or squad shadows, in
+    that order.
+
+Test level
+----------
+
+test.ai on|off
+    Toggle AI in the test scene.
+test.load
+    Load the saved test layout.
+test.move ID tileX tileY
+    Send an actor to a tile.
+test.reset
+    Restart the test scene.
+test.reset_zone on|off
+    Toggle the test scene reset zone.
+test.save
+    Save the test layout beside the executable.
+test.shoot shooterID targetID
+    Tell one actor to shoot at another.
+
+Campaign cheats
+---------------
+
+cheats.clock
+    Accelerate campaign time
+cheats.cooper
+    Replace roster, equip agents, unlock equipment and missions, set funds
+cheats.funds
+    Set campaign funds to 100000000
+cheats.missions
+    Unlock missions (agent resurrection is not implemented)
+cheats.own
+    Reserved. Country ownership is unavailable in this build.
+cheats.replay
+    Enable replay of completed missions
+cheats.top
+    Set funds and unlock missions
+
+Gameplay settings
+-----------------
+
+gameplay.agent_observation
+    Idle agents watch visible priority targets, 0/1 (session only)
+gameplay.aim_cursor
+    Sticky aim cursor until next movement order, 0/1 (session only)
+gameplay.cooldown_ring
+    Cooldown ring with fade when ready, 0/1 (session only)
+gameplay.experimental_chest
+    Provisional FreeSynd Chest protection/regeneration, 0/1 (session only)
+gameplay.experimental_ipa
+    Provisional FreeSynd IPA model, 0/1 (session only)
+gameplay.flying_bullets
+    Fast bullet flight with damage on contact, 0/1 (session only)
+gameplay.npc_flee_speed
+    NPC flee speed 100..500 percent (default 250, session only)
+slomo <0..10>
+    Scale live simulation time. 0 freezes the mission and 1 is normal speed.
+    Audio is unchanged.
+
+Projectile settings
+-------------------
+
+gameplay.bullets.laser.fade_ms
+    Light fade after contact in simulation ms, 0..2000 (new shots)
+gameplay.bullets.laser.intensity
+    Trace brightness and moving-light power percent, 0..100 (new shots)
+gameplay.bullets.laser.length
+    Trace length in percent of a tile, 0..400 (new shots)
+gameplay.bullets.laser.speed
+    Bullet speed in tiles/s, 1..240 (new shots)
+gameplay.bullets.longrange.fade_ms
+    Light fade after contact in simulation ms, 0..2000 (new shots)
+gameplay.bullets.longrange.intensity
+    Trace brightness and moving-light power percent, 0..100 (new shots)
+gameplay.bullets.longrange.length
+    Trace length in percent of a tile, 0..400 (new shots)
+gameplay.bullets.longrange.speed
+    Bullet speed in tiles/s, 1..240 (new shots)
+gameplay.bullets.minigun.fade_ms
+    Light fade after contact in simulation ms, 0..2000 (new shots)
+gameplay.bullets.minigun.intensity
+    Trace brightness and moving-light power percent, 0..100 (new shots)
+gameplay.bullets.minigun.length
+    Trace length in percent of a tile, 0..400 (new shots)
+gameplay.bullets.minigun.speed
+    Bullet speed in tiles/s, 1..240 (new shots)
+gameplay.bullets.pistol.fade_ms
+    Light fade after contact in simulation ms, 0..2000 (new shots)
+gameplay.bullets.pistol.intensity
+    Trace brightness and moving-light power percent, 0..100 (new shots)
+gameplay.bullets.pistol.length
+    Trace length in percent of a tile, 0..400 (new shots)
+gameplay.bullets.pistol.speed
+    Bullet speed in tiles/s, 1..240 (new shots)
+gameplay.bullets.shotgun.fade_ms
+    Light fade after contact in simulation ms, 0..2000 (new shots)
+gameplay.bullets.shotgun.intensity
+    Trace brightness and moving-light power percent, 0..100 (new shots)
+gameplay.bullets.shotgun.length
+    Trace length in percent of a tile, 0..400 (new shots)
+gameplay.bullets.shotgun.speed
+    Bullet speed in tiles/s, 1..240 (new shots)
+gameplay.bullets.uzi.fade_ms
+    Light fade after contact in simulation ms, 0..2000 (new shots)
+gameplay.bullets.uzi.intensity
+    Trace brightness and moving-light power percent, 0..100 (new shots)
+gameplay.bullets.uzi.length
+    Trace length in percent of a tile, 0..400 (new shots)
+gameplay.bullets.uzi.speed
+    Bullet speed in tiles/s, 1..240 (new shots)
+
+Weather and clock
+-----------------
+
+env.clock
+    Show campaign date/time in mission HUD (default 1)
+env.cycle
+    0/1 — cycle daylight. Enabling also enables environment grading
+env.day_ambient
+    Day ambient percent (default 100)
+env.day_seconds
+    Game day duration in simulation seconds 1..86400 (default 240).
+    preserves sync
+env.enabled
+    0/1 — day/night and weather grading (default 1, synchronized cycle)
+env.flash
+    Forced ambient floor 0..200 percent. 0 allows automatic storm flashes
+env.hour
+    Time of day 0..<24, e.g. env.hour 18.5 (enables grading)
+env.hour_seconds
+    Game hour duration in simulation seconds 1..3600 (default 10). Preserves
+    sync
+env.night_ambient
+    Night ambient percent (default 15)
+env.precipitation
+    0/1 — rain/snow particles (default 1)
+env.rain_density
+    Rain density percent (default 600)
+env.rain_variation
+    Time-varying rain showers (default 1)
+env.splashes
+    Sparse rain splashes on visible horizontal surfaces (default 1)
+env.steps
+    Palette blend discretization (default 16 steps)
+env.sync
+    0 manual cycle / 1 campaign clock (default 1). 1 enables cycle and
+    grading
+env.time
+    Alias for env.hour
+env.transition
+    Weather transition duration in simulation seconds 0..120 (default 2)
+env.weather
+    Original|clear|rainy|storm|bad|foggy|autumn|spring|summer|winter|cold.
+    enables grading
+
+Lighting settings
+-----------------
+
+lights.ambient
+    Unlit brightness percent
+lights.baked
+    0/1 — verified display-only replacements for baked light pools (default
+    1)
+lights.color
+    -1 neutral. Otherwise tint from map palette index
+lights.day_auto
+    Automatic agent/scenery lights OFF 08:00..20:00 (default 1). 0 always on
+lights.dither
+    Ordered dither — 0 (nearest), 2, 4, 8
+lights.emissive
+    0/1 — palette masks preserve emissive pixels (default 1)
+lights.enabled
+    0/1 — experimental flat palette lighting
+lights.falloff
+    Radial falloff exponent 1..4
+lights.flicker
+    0/1 — exposure-integrated unsynchronized 50/60 Hz ripple (default 1)
+lights.glow
+    0/1 — subtle emissive bloom (default 1)
+lights.gouraud
+    Interpolate tile lighting on two triangles (default 1). 0 uses flat surfaces
+lights.headlights
+    0/1 — vehicle headlight cones (default 1)
+lights.intensity
+    Brightness at source percent (>= ambient)
+lights.local
+    0/1 — unshadowed local light from emissive decorations/effects (default
+    1)
+lights.perception
+    1 agent radius follows current perception (default). 0 uses fixed
+    lights.radius
+lights.radius
+    Radius in world tiles (default 5)
+lights.screen_space
+    0.5x zoom — sample lighting/masks at screen resolution (default 1). 0
+    full resolution
+lights.shadow_budget
+    Maximum incremental FOV milliseconds per frame (default 4)
+lights.shadow_cache
+    Cached cell sources / incremental FOV (1). Exact synchronous reference
+    (0)
+lights.shadow_debug
+    0/1 — grid visibility — green visible, orange partial, red shadow per
+    active floor
+lights.shadow_space
+    0 auto connected 3D. 1 all layers. 2 force source plane only
+lights.shadow_steps
+    Grid visibility brightness levels 2..8 (default 4)
+lights.shadow_volume
+    1 coupled pseudo-3D grid (default). 0 legacy independent floors
+lights.shadows
+    0/1 — experimental per-floor grid shadows (requires lights.enabled)
+lights.slot
+    Tracked squad slot 1..4. 0 = all living agents
+lights.tile_cache
+    Cached tile receiver geometry + shared emission traversal (default 1). 0
+    reference
+lights.workers
+    Experimental final-color row workers 1..8 (default 1). Legacy mutable
+    palette stays serial
+
+Panel settings
+--------------
+
+debug.outline_color
+    Named outline color. None disables outline
+debug.panel_opacity
+    Panel opacity 0..100 percent. 0 is transparent, 100 opaque
+debug.refresh_ms
+    Panel refresh interval, 100..2000 ms
+debug.text_color
+    Named text color, e.g. white, yellow, cyan
+
+Audio settings
+--------------
+
+audio.music_volume
+    Music volume 0..128
+audio.sound_volume
+    Sound volume 0..128
+
+Video settings
+--------------
+
+video.cpu_map
+    Experimental lit-map composition — 0 GPU/readback, 1 CPU ARGB, 2 compare
+    both (default 0)
+video.max_fps
+    Frame limit 1..240 FPS (default 30, session only)
+video.zoom_stable
+    Stable half-zoom camera sampling and map-space dither (default 1). 0
+    previous phase
 
 VERSION NUMBERING
 -----------------
