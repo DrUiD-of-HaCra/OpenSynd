@@ -25,6 +25,9 @@
 #include <cstdlib>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <io.h>
 #else
@@ -119,6 +122,7 @@ void operator delete(void *p) {
 
 int main(int argc, char *argv[]) {
 
+    Log::initializeOnce( );
     printf( "%s - developed by DrUiD / HaCra (based on FreeSynd 0.9)\n", FS_APPLICATION_TITLE );
 
 #ifdef CHEAP_LEAK_DETECTION
@@ -131,11 +135,15 @@ int main(int argc, char *argv[]) {
     srand((unsigned) time(NULL));
 #endif
     
-    App app;
+    int res = 0;
+    {
+        App app;
 
-    int res = app.run(argc, argv);
+        res = app.run( argc, argv );
 
-    app.destroy();
+        app.destroy( );
+    }
+    Log::close( );
 
     return res;
 }

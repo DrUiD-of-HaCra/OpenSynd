@@ -44,4 +44,4 @@ namespace fs_game_menus {
     static const int kMenuIdFliMissionAborted = 16;
 };
 
-#endif  // MENUS_GAMEMENUID_H_
+#endif // MENUS_GAMEMENUID_H_

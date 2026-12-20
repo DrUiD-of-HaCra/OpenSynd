@@ -24,6 +24,7 @@
 #include "fs-kernel/mgr/missionmanager.h"
 
 #include <format>
+#include <memory>
 #include <array>
 
 #include "fs-engine/appcontext.h"
@@ -71,7 +72,10 @@ private:
     std::string msg;
 };
 
-MissionManager::MissionManager(fs_eng::TileManager *pTileManager) : mapManager_(pTileManager) {
+// Initialize the mission manager and its data dependencies.
+MissionManager::MissionManager( fs_eng::TileManager* pTileManager )
+    : mapManager_( pTileManager ), testTileManager_( pTileManager )
+{
     pMission_ = nullptr;
 }
 
@@ -98,15 +102,16 @@ MissionBriefing *MissionManager::loadBriefing(int n) {
             break;
     }
     size_t size;
-    uint8_t* data = fs_utl::File::loadOriginalFile( filename, size );
-    if ( !data ) {
+    uint8_t *data = fs_utl::File::loadOriginalFile(filename, size);
+    if (data == NULL) {
         return NULL;
     }
 
     // Create Briefing
     MissionBriefing *p_mb = new MissionBriefing();
     // Loads briefing text
-    if (!p_mb->loadBriefing(data, size)) {
+    if ( !p_mb->loadBriefing( data, fs_utl::checkedNarrow<int>( size ) ) )
+    {
         delete[] data;
         delete p_mb;
         return NULL;
@@ -148,9 +153,9 @@ Mission *MissionManager::loadMission(int missionId, int paletteId)
         pMission_ = create_mission(level_data);
 
         if (pMission_) {
-            pMission_->sourceMissionId = missionId;
             if (pMission_->setSurfaces()) {
                 if (mapManager_.loadPalette(paletteId)) {
+                    pMission_->setDebugSource( missionId, paletteId );
                     return pMission_;
                 }   
             }
@@ -166,6 +171,7 @@ void MissionManager::destroyMission() {
         delete pMission_;
         pMission_ = NULL;
     }
+    testMap_.reset( );
 }
 
 /*!
@@ -179,7 +185,8 @@ bool MissionManager::load_level_data(int n, LevelData::LevelDataAll &level_data)
     LOG(Log::k_FLG_IO, "MissionManager", "load_level_data()", ("Loading file %s", filename.c_str()));
     std::unique_ptr<uint8_t[]> ownedData( fs_utl::File::loadOriginalFile( filename, size ) );
     uint8_t* data = ownedData.get( );
-    if ( !data || size < 114082 + sizeof( level_data.u11 ) ) {
+    if ( !data || size < 114082 + sizeof(level_data.u11) )
+    {
         return false;
     }
 
@@ -200,8 +207,8 @@ bool MissionManager::load_level_data(int n, LevelData::LevelDataAll &level_data)
     copydata(scenarios, 97128);
     copydata(u09, 113512);
     copydata(mapinfos, 113960);
-    copydata(objectives, 113970);
-    copydata(u11, 114082);
+    copydata( objectives, 113970 );
+    copydata( u11, 114082 );
 
     return true;
 }
@@ -261,7 +268,10 @@ void MissionManager::hackMissions(int missionId, uint8_t *data) {
     }
 }
 
-void MissionManager::exportMissionData(LevelData::LevelDataAll &level_data, Mission *pMission) {
+// Write the mission data selected for export.
+void MissionManager::exportMissionData( [[maybe_unused]] LevelData::LevelDataAll& level_data,
+                                        [[maybe_unused]] Mission* pMission )
+{
 
 #if 0
     // for hacking vehicles data
@@ -522,7 +532,7 @@ void MissionManager::createVehicles(const LevelData::LevelDataAll &level_data, D
         Vehicle *v =
             createVehicleInstance(car, i, pMission->get_map());
         if (v) {
-            di.vindx[i] = pMission->numVehicles();
+            di.vindx[i] = fs_utl::checkedNarrow<uint16_t>( pMission->numVehicles( ) );
             pMission->addVehicle(v);
             if (car.offset_of_driver != 0 && ((car.offset_of_driver - 2) / 92 + 2) * 92
                 == car.offset_of_driver)
@@ -551,7 +561,8 @@ Vehicle * MissionManager::createVehicleInstance(const LevelData::Cars &gamdata, 
     int hp = fs_utl::READ_LE_INT16(gamdata.health);
     int dir = gamdata.orientation >> 5;
 
-    uint16_t cur_anim = fs_utl::READ_LE_UINT16(gamdata.index_current_anim) - dir;
+    uint16_t cur_anim =
+        fs_utl::checkedNarrow<uint16_t>( fs_utl::READ_LE_UINT16( gamdata.index_current_anim ) - dir );
     bool playBurnAnimation = false;
 
     Vehicle *pVehicle = NULL;
@@ -572,7 +583,7 @@ Vehicle * MissionManager::createVehicleInstance(const LevelData::Cars &gamdata, 
             case 0x04:
                 // large armored damaged
                 // it is actually base animation and they have 8 directions
-                cur_anim = cur_anim - 12 + (dir >> 1);
+                cur_anim = fs_utl::checkedNarrow<uint16_t>( cur_anim - 12 + (dir >> 1) );
                 playBurnAnimation = true;
                 pVehicle->setStartHealth(0);
                 pVehicle->setHealth(-1);
@@ -650,7 +661,7 @@ void MissionManager::createPeds(const LevelData::LevelDataAll &level_data, DataI
         PedInstance *p =
             peds.loadInstance(pedref, i, pMission->get_map(), PedInstance::kPlayerGroupId);
         if (p) {
-            di.pindx[i] = pMission->numPeds();
+            di.pindx[i] = fs_utl::checkedNarrow<uint16_t>( pMission->numPeds( ) );
             pMission->addPed(p);
 
             if (pedref.location == LevelData::kPeopleLocInVehicle) {
@@ -698,7 +709,7 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
     uint16_t offset_nxt = offset_start;
     Vehicle *v = pPed->inVehicle();
     bool isInVehicle = v != NULL;
-    std::array<bool, 2048> visited{};
+    std::array<bool, 2048> visited{ };
 
 #ifdef _DEBUG
     if (offset_nxt) {
@@ -707,9 +718,10 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
 #endif
 
     while (offset_nxt) {
-        if (offset_nxt % 8 || offset_nxt / 8 >= std::size(level_data.scenarios) ||
-            visited[offset_nxt / 8]) {
-            throw LoadMissionException("Invalid or cyclic scenario offset");
+        if ( offset_nxt % 8 || offset_nxt / 8 >= std::size( level_data.scenarios ) ||
+             visited[offset_nxt / 8] )
+        {
+            throw LoadMissionException( "Invalid or cyclic scenario offset" );
         }
         visited[offset_nxt / 8] = true;
         // sc.type
@@ -731,20 +743,28 @@ void MissionManager::createScriptedActionsForPed(Mission *pMission, DataIndex &d
             throw LoadMissionException("Bad scenario offset");
         }
 
-        if (sc.type == 3) {
-            pPed->addToDefaultActions(new ScriptLeaveVehicleAction());
+        if ( sc.type == 3 )
+        {
+            pPed->addToDefaultActions( new ScriptLeaveVehicleAction( ) );
             v = nullptr;
             isInVehicle = false;
-        } else if (sc.type == 7 || sc.type == 11) {
-            pPed->addToDefaultActions(new ScriptMissionEndAction(sc.type == 11));
-        } else if (sc.type == LevelData::kScenarioTypeTrigger) {
+        }
+        else if ( sc.type == 7 || sc.type == 11 )
+        {
+            pPed->addToDefaultActions( new ScriptMissionEndAction( sc.type == 11 ) );
+        }
+        else if ( sc.type == LevelData::kScenarioTypeTrigger )
+        {
             // DOS stores the rectangle origin, not a destination to walk to.
-            pPed->addToDefaultActions(new ScriptGridTriggerAction(
-                sc.tilex >> 1, sc.tiley >> 1, sc.tilez * 128));
-        } else if (sc.type == 1) {
+            pPed->addToDefaultActions(
+                new ScriptGridTriggerAction( sc.tilex >> 1, sc.tiley >> 1, sc.tilez * 128 ) );
+        }
+        else if ( sc.type == 1 )
+        {
             // This scenario defines something that uses a location
             TilePoint locT(sc.tilex >> 1, sc.tiley >> 1, sc.tilez,
-                ((sc.tilex & 0x01) << 7) + 64, ((sc.tiley & 0x01) << 7) + 64);
+                ((sc.tilex & 0x01) << 7) + 64,
+                            ((sc.tiley & 0x01) << 7) + 64 );
             if (v) {
                 if (v->isCar()) {
                     LOG(Log::k_FLG_GAME, "MissionManager","createScriptedActionsForPed", (" - Drive car %d to (%d, %d, %d) (%d, %d)", v->id(), locT.tx, locT.ty, locT.tz, locT.ox, locT.oy))
@@ -842,8 +862,9 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
     // 0x0e + 2 x 0x01 + 0x0f, because of this careful loading required
     // DOS checks all eight slots; type 0 contributes no gameplay objective.
     std::vector <PedInstance *> peds_evacuate;
-    std::vector<WeaponInstance *> equipmentEvacuate;
-    for (uint8_t i = 0; i < std::size(level_data.objectives); i++) {
+    std::vector<WeaponInstance*> equipmentEvacuate;
+    for ( uint8_t i = 0; i < std::size( level_data.objectives ); i++ )
+    {
         ObjectiveDesc *objd = NULL;
 
         const LevelData::Objectives & obj = level_data.objectives[i];
@@ -913,7 +934,7 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
                     if ((cindx * 92 + 2) == bindx && di.pindx[cindx] != 0xFFFF) {
                         PedInstance *p = pMission->ped(di.pindx[cindx]);
                         p->setPanicImmuned();
-                        objd = new ObjProtect(p, true);
+                        objd = new ObjProtect( p, true );
                     } else
                         printf("0x03 incorrect offset");
                 } else
@@ -925,7 +946,7 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
                     cindx = bindx / 36;
                     if ((cindx * 36) == bindx && di.weapons[cindx] != NULL) {
                         objd = new ObjTakeWeapon(di.weapons[cindx]);
-                        equipmentEvacuate.push_back(di.weapons[cindx]);
+                        equipmentEvacuate.push_back( di.weapons[cindx] );
                     } else {
                         FSERR(Log::k_FLG_GAME, "Mission", "createObjectives", ("Error creating Take Weapon objective(0x05) : incorrect offset %d", cindx));
                     }
@@ -969,7 +990,7 @@ void MissionManager::createObjectives(const LevelData::LevelDataAll &level_data,
                 objd = new ObjEvacuate(fs_utl::READ_LE_INT16(obj.mapposx),
                     fs_utl::READ_LE_INT16(obj.mapposy),
                     fs_utl::READ_LE_INT16(obj.mapposz),
-                    peds_evacuate, equipmentEvacuate);
+                    peds_evacuate, equipmentEvacuate );
 
                 break;
 #ifdef _DEBUG

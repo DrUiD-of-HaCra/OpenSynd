@@ -70,7 +70,9 @@ namespace fs_knl {
         WeaponInstance *pWeapon;
         // Snapshot for secondary explosions; does not borrow the instigator's lifetime.
         std::optional<bool> playerOrigin;
-        bool isFromPlayerTeam() const;
+
+        // Check whether the damage originated from the player's side.
+        bool isFromPlayerTeam( ) const;
     };
 };
 #endif // MODEL_DAMAGE_H_

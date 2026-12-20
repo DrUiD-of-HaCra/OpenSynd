@@ -18,12 +18,9 @@
 # 
 
 add_executable(test-kernel
+    testleveltest.cpp
     testcase.cpp
-    combattest.cpp
-    combatmodeltest.cpp
-    squadcontroltest.cpp
-    researchtest.cpp
-    "${PROJECT_SOURCE_DIR}/game/menus/squadselection.cpp"
+    importtest.cpp
     mapobjecttest.cpp
     weaponholdertest.cpp
     squadtest.cpp
@@ -31,12 +28,19 @@ add_executable(test-kernel
     objectivedesctest.cpp
     pedtest.cpp
     pedactiontest.cpp
+    researchtest.cpp
+    squadcontroltest.cpp
+    "${PROJECT_SOURCE_DIR}/game/menus/squadselection.cpp"
+    combatmodeltest.cpp
+    combattest.cpp
     missiontest.cpp
     timetest.cpp)
 
-target_include_directories( test-kernel PRIVATE "${PROJECT_SOURCE_DIR}/game" )
-
 target_link_libraries(test-kernel PRIVATE Catch2::Catch2WithMain Freesynd::Kernel Freesynd::Utils Freesynd::Engine)
+target_include_directories( test-kernel PRIVATE "${PROJECT_SOURCE_DIR}/game" )
+target_compile_definitions( test-kernel PRIVATE
+    FS_TEST_WEAPONS="${CMAKE_SOURCE_DIR}/data/ref/weapons.dat"
+    FS_TEST_ARTIFACTS="${CMAKE_BINARY_DIR}/test-artifacts" )
 
 # catch_discover_tests(test-kernel)
 add_test(test-kernel test-kernel)

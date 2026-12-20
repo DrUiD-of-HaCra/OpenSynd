@@ -22,14 +22,18 @@
 #include "fs-kernel/model/time.h"
 
 #include <format>
+#include <cmath>
+#include <algorithm>
+#include "fs-utils/debug/debug.h"
 
 namespace fs_knl {
 
-const int GameTime::kDefaultHourDurationInMs = 4000;
 const int GameTime::kNbHourInDay = 24;
 const int GameTime::kNbDaysInYear = 365;
 
-GameTime::GameTime() : hourDurationInMs_(kDefaultHourDurationInMs) {
+// Initialize the campaign clock.
+GameTime::GameTime( ) : hourDurationInMs_( 0 )
+{
     reset();
 }
 
@@ -61,15 +65,21 @@ void GameTime::reset() {
  * @param elapsed 
  * @return Elapsed time in millisecond since last call
  */
+double GameTime::hourDuration( ) const
+{
+    return hourDurationInMs_ ? hourDurationInMs_
+                             : fs_utl::DebugConsole::instance( ).environment.daySeconds * 1000.0 / 24;
+}
+
 uint32_t GameTime::updateTime(uint32_t elapsed) {
-    timeElapsed_ += elapsed;
+    timeElapsed_ += elapsed / hourDuration( );
     // Number of hours in elapsed time
-    uint32_t hoursInElapsed = timeElapsed_ / hourDurationInMs_;
+    uint32_t hoursInElapsed = uint32_t( std::floor( timeElapsed_ + 1e-9 ) );
     // Number of days in that time
     uint32_t daysInElapsed = hoursInElapsed / kNbHourInDay;
     
-    // Remaining milliseconds that will be counted next time this method is called
-    timeElapsed_ %= hourDurationInMs_;
+    // Carry a fraction of a game hour, so changing tempo preserves the phase.
+    timeElapsed_ = (std::max)( 0.0, timeElapsed_ - hoursInElapsed );
 
     // Update current hours
     currentHour_ += hoursInElapsed % kNbHourInDay;
@@ -90,6 +100,12 @@ uint32_t GameTime::updateTime(uint32_t elapsed) {
     return hoursInElapsed;
 }
 
+// Format the campaign time for the heads-up display.
+std::string GameTime::hudText( ) const
+{
+    return std::format( "{:02}:{}:{}NC", currentHour_, currentDay_, currentYear_ );
+}
+
 void GameTime::getTimeAsStr(std::string &timeStr) {
     timeStr = std::format("{:02d}:{}:{}NC", currentHour_, currentDay_, currentYear_);
 }
@@ -103,7 +119,7 @@ void GameTime::getTimeAsStr(std::string &timeStr) {
  */
 void GameTime::getDayHourFromPeriod(uint32_t elapsed, uint32_t & days, uint32_t & hours) {
     // Total number of hours in the period
-    uint32_t hour_elapsed = elapsed / hourDurationInMs_;
+    uint32_t hour_elapsed = uint32_t( elapsed / hourDuration( ) );
 
     days = hour_elapsed / 24;
     hours = hour_elapsed % 24;

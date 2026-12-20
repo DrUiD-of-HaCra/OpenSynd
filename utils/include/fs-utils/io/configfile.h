@@ -179,7 +179,10 @@ inline bool ConfigFile::string_as_T<bool>( const string& s )
 
     // Capitalize the string
     std::transform(sup.begin(), sup.end(), sup.begin(),
-                   [](unsigned char c){ return std::toupper(c); }
+                    []( unsigned char c )
+                    {
+                        return static_cast<char>( std::toupper( c ) );
+                    }
                   );
 
     if( sup==string("FALSE") || sup==string("F") ||

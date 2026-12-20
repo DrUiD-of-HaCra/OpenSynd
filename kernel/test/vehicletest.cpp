@@ -37,6 +37,19 @@ TEST_CASE( "Vehicle", "[kernel][vehicle]" ) {
         REQUIRE( cut.burntAnimation() == 2 );
     }
 }
+TEST_CASE( "Train direct destinations are recorded without route changes", "[kernel][path-debug]" )
+{
+    fs_knl::TrainHead train( 12, fs_knl::Vehicle::kVehicleTypeTrainHead, nullptr, 100, true, 256 );
+    fs_knl::TilePoint destination( 4, 5, 1 );
+    REQUIRE( train.initMovementToDestination( nullptr, destination ) );
+    REQUIRE( train.pathDebug( ).result == fs_knl::ShootableMovableMapObject::PathDebug::Result::Direct );
+    REQUIRE( train.pathDebug( ).requests == 1 );
+    REQUIRE( train.debugRoute( ).size( ) == 1 );
+    REQUIRE( train.debugRoute( ).back( ).tx == 4 );
+    train.clearDestination( );
+    REQUIRE( train.debugRoute( ).empty( ) );
+    REQUIRE( train.pathDebug( ).requests == 1 ); // Reading and clearing a route do not invent searches.
+}
 
 namespace
 {
@@ -136,6 +149,7 @@ TEST_CASE( "Scripted use of an occupied car preserves its lane heading", "[kerne
     REQUIRE( car.position( ).equals( initial ) );
     REQUIRE( car.direction( ) == 128 );
     REQUIRE_FALSE( car.hasDestination( ) );
+    REQUIRE( car.pathDebug( ).requests == 0 );
     DrivingOrder north( &car, fs_knl::TilePoint( 3, 2, 1 ) );
     north.setSource( fs_knl::Action::kActionDefault );
     north.begin( &driver );
@@ -202,6 +216,10 @@ TEST_CASE( "Drive misclick resolves to the nearest reachable street and stops th
     REQUIRE( endpoint.tx == 10 );
     REQUIRE( endpoint.ty == 3 );
     REQUIRE( endpoint.tz == 1 );
+    REQUIRE( car.pathDebug( ).result ==
+             (mode == 2 ? fs_knl::ShootableMovableMapObject::PathDebug::Result::Found
+                         : fs_knl::ShootableMovableMapObject::PathDebug::Result::Partial) );
+    const auto requests = car.pathDebug( ).requests;
     for ( int i = 0; i < 1000 && car.hasDestination( ); ++i )
     {
         car.doMove( 20, nullptr );
@@ -211,6 +229,7 @@ TEST_CASE( "Drive misclick resolves to the nearest reachable street and stops th
     REQUIRE( car.position( ).equals( endpoint ) );
     car.doMove( 5000, nullptr );
     REQUIRE( car.position( ).equals( endpoint ) );
+    REQUIRE( car.pathDebug( ).requests == requests );
 }
 
 TEST_CASE( "Road search respects lane directions and can finish routes over the old watchdog",
@@ -254,6 +273,7 @@ TEST_CASE( "Road search respects lane directions and can finish routes over the 
         REQUIRE( car.driveDestination( ).tx == 1 );
         REQUIRE( car.driveDestination( ).ty == 48 );
         REQUIRE( car.debugRoute( ).size( ) > 1000 );
+        REQUIRE( car.pathDebug( ).result == fs_knl::ShootableMovableMapObject::PathDebug::Result::Found );
         REQUIRE( car.debugRoute( ).size( ) < 2000 );
     }
 }
@@ -451,6 +471,8 @@ TEST_CASE( "Driver-only misclick preserves foot orders and minimap world coordin
     REQUIRE( foot.currentAction( ) == existing );
     REQUIRE( driver.currentAction( ) != nullptr );
     driver.currentAction( )->execute( 0, nullptr, &driver );
+    REQUIRE( car.pathDebug( ).target.tx == (minimap ? 10 : 11) );
+    REQUIRE( car.pathDebug( ).target.ox == (minimap ? 220 : 92) );
     REQUIRE( car.driveDestination( ).tx == (minimap ? 10 : 11) );
     REQUIRE( car.driveDestination( ).ty == 3 );
     REQUIRE( car.driveDestination( ).tz == 2 );
@@ -474,10 +496,12 @@ TEST_CASE( "Entering an NPC driven car preserves its driver and script route", "
     {
         script.begin( &civilian );
     }
+    const auto requests = car.pathDebug( ).requests;
     car.addPassenger( &agent );
     REQUIRE( car.getDriver( ) == &civilian );
     REQUIRE( car.containsPed( &agent ) );
     REQUIRE( car.hasDestination( ) == alreadyDriving );
+    REQUIRE( car.pathDebug( ).requests == requests );
     if ( !alreadyDriving )
     {
         script.begin( &civilian );
@@ -598,7 +622,7 @@ TEST_CASE( "Iraq source map car 13 retains its civilian driver and route when an
     std::unique_ptr<uint8_t[]> bytes( fs_utl::File::loadOriginalFile( "map06.dat", size ) );
     REQUIRE( bytes );
     fs_knl::Map map( &tiles, 6 );
-    REQUIRE( map.loadMap( bytes.get( ) ) );
+    REQUIRE( map.loadMap( bytes.get( ), size ) );
     fs_knl::GenericCar car( 13, fs_knl::Vehicle::kVehicleTypeRegularCar, &map, 1024 );
     car.setStartHealth( 30, true );
     car.setPosition( 67, 16, 6, 64, 168, 0 );

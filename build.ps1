@@ -67,7 +67,8 @@ if ( $LASTEXITCODE -ne 0 )
 $targets = @( 'opensynd' )
 if ( $Test )
 {
-    $targets += @( 'test-engine', 'test-kernel', 'audio_test', 'campaign_test', 'display_test', 'settings_test', 'emissive_test', 'environment_test' )
+    $targets += @( 'test-engine', 'test-kernel', 'audio_test', 'campaign_test', 'display_test', 'settings_test', 'emissive_test', 'environment_test',
+        'debug_test', 'gameplay_input_test', 'session_tape_test', 'frame_limiter_test', 'scaling_settings_test' )
 }
 & $cmake --build $buildDir --target $targets --parallel 8
 if ( $LASTEXITCODE -ne 0 )

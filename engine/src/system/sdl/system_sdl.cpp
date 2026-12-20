@@ -22,10 +22,13 @@
  */
 
 #include "system_sdl.h"
-#include "fs-engine/gfx/scenelighting.h"
-#include "fs-engine/gfx/emissive.h"
-#include "fs-engine/gfx/weather.h"
 #include "version.h"
+#include "fs-engine/gfx/emissive.h"
+#include "fs-engine/gfx/lightdebug.h"
+#include "fs-engine/gfx/lightcapture.h"
+#include "fs-engine/gfx/weather.h"
+#include "debug_overlay.h"
+#include "fs-utils/debug/debug.h"
 
 #ifdef HAVE_SDL_MIXER
 
@@ -35,8 +38,12 @@
 
 #include <SDL_image.h>
 #include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <bit>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <format>
 #include "utf8.h"
 
@@ -47,6 +54,31 @@
 #include "fstexture_sdl.h"
 
 namespace fs_eng {
+namespace
+{
+
+// Write captured pixels to a PNG file.
+void saveCapturePng( const std::filesystem::path& path, int width, int height,
+                     const std::vector<uint32_t>& pixels )
+{
+    if ( std::filesystem::exists( path ) )
+    {
+        throw std::runtime_error( "Capture image already exists" );
+    }
+    auto* surface = SDL_CreateRGBSurfaceWithFormatFrom( const_cast<uint32_t*>( pixels.data( ) ), width,
+                                                        height, 32, width * 4, SDL_PIXELFORMAT_ARGB8888 );
+    if ( !surface )
+    {
+        throw std::runtime_error( SDL_GetError( ) );
+    }
+    const int result = IMG_SavePNG( surface, Log::pathText( path ).c_str( ) );
+    SDL_FreeSurface( surface );
+    if ( result != 0 )
+    {
+        throw std::runtime_error( IMG_GetError( ) );
+    }
+}
+}
 
 SDL_Joystick *joy = NULL;
 
@@ -65,6 +97,24 @@ SystemSDL::SystemSDL() {
 }
 
 SystemSDL::~SystemSDL() {
+    CpuMapFrame::active.reset( );
+    cpuMap_.reset( );
+    if ( mapTarget_ )
+    {
+        SDL_DestroyTexture( mapTarget_ );
+    }
+    if ( lightTarget_ )
+    {
+        SDL_DestroyTexture( lightTarget_ );
+    }
+    if ( lightOutput_ )
+    {
+        SDL_DestroyTexture( lightOutput_ );
+    }
+    if ( debugFont_ )
+    {
+        SDL_DestroyTexture( debugFont_ );
+    }
     if (pCursorTexture_) {
         SDL_DestroyTexture(pCursorTexture_);
         pCursorTexture_ = nullptr;
@@ -77,9 +127,6 @@ SystemSDL::~SystemSDL() {
     // Destroy SDL_Image Lib
     IMG_Quit();
 
-    SDL_DestroyTexture( lightTarget_ );
-    SDL_DestroyTexture( lightOutput_ );
-    SDL_DestroyTexture( mapTarget_ );
     if (pRenderer_) {
         SDL_DestroyRenderer(pRenderer_);
         pRenderer_ = nullptr;
@@ -93,17 +140,31 @@ SystemSDL::~SystemSDL() {
     SDL_Quit();
 }
 
-void SystemSDL::initialize(bool fullscreen, int windowScale, bool freeScaling, int windowWidth, int windowHeight) {
+// Initialize SDL and create the game display.
+void SystemSDL::initialize( bool fullscreen, int windowScale, bool freeScaling, int windowWidth,
+                            int windowHeight )
+{
     LOG(Log::k_FLG_INFO, "SystemSDL", "initialize", ("initializing System SDL"))
 
     if (SDL_Init( SDL_INIT_VIDEO ) < 0) {
         throw InitializationFailedException(std::format("Critical error, SDL could not be initialized! SDL Error :  {}", SDL_GetError()));
     }
 
+    // Console scripts belong to the game directory, independent of the process cwd.
+    const std::unique_ptr<char, decltype( &SDL_free )> basePath( SDL_GetBasePath( ), SDL_free );
+    if ( !basePath )
+    {
+        throw InitializationFailedException(
+            std::format( "Cannot locate game directory: {}", SDL_GetError( ) ) );
+    }
+    const std::string baseDirectory( basePath.get( ) );
+    fs_utl::DebugConsole::instance( ).setScriptDirectory(
+        std::filesystem::path( std::u8string( baseDirectory.begin( ), baseDirectory.end( ) ) ) );
+
     // Preserve the complete image and use crisp pixels at any output size.
-    SDL_SetHint(SDL_HINT_RENDER_LOGICAL_SIZE_MODE, "letterbox");
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-    pWindow_ = createWindow(fullscreen, windowScale, freeScaling, windowWidth, windowHeight);
+    SDL_SetHint( SDL_HINT_RENDER_LOGICAL_SIZE_MODE, "letterbox" );
+    SDL_SetHint( SDL_HINT_RENDER_SCALE_QUALITY, "nearest" );
+    pWindow_ = createWindow( fullscreen, windowScale, freeScaling, windowWidth, windowHeight );
 
     if (pWindow_ == nullptr) {
         throw InitializationFailedException(std::format("Critical error, SDL could not be initialized! SDL Error :  {}", SDL_GetError()));
@@ -114,10 +175,19 @@ void SystemSDL::initialize(bool fullscreen, int windowScale, bool freeScaling, i
         throw InitializationFailedException(std::format("Critical error, SDL could not be initialized! SDL Error :  {}", SDL_GetError()));
     }
 
+    SDL_RendererInfo rendererInfo{ };
+    if ( SDL_GetRendererInfo( pRenderer_, &rendererInfo ) == 0 )
+    {
+        FSINFO( Log::k_FLG_GFX, "SystemSDL", "initialize",
+                ("Renderer: %s, accelerated=%d, vsync=%d; GPU timestamps unavailable", rendererInfo.name,
+                  (rendererInfo.flags & SDL_RENDERER_ACCELERATED) != 0,
+                  (rendererInfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0) )
+    }
+
     // initialize the screen to black
     SDL_SetRenderDrawColor(pRenderer_, 0, 0, 0, 255);
     SDL_RenderClear(pRenderer_);
-    configureRenderer();
+    configureRenderer( );
 
     // Init SDL_Image library
     int sdlImgFlags = IMG_INIT_PNG;
@@ -142,6 +212,7 @@ void SystemSDL::initialize(bool fullscreen, int windowScale, bool freeScaling, i
     audio_ = std::make_unique<DefaultAudio>();
 #endif
 
+    audio_->setWindowFocus( (SDL_GetWindowFlags( pWindow_ ) & SDL_WINDOW_INPUT_FOCUS) != 0 );
     if (!audio_->init()) {
         FSINFO(Log::k_FLG_SND, "SystemSDL", "Init", ("Couldn't initialize Sound System : no sound will be played."))
     }
@@ -151,96 +222,175 @@ void SystemSDL::initialize(bool fullscreen, int windowScale, bool freeScaling, i
     SDL_StopTextInput();
 }
 
-void SystemSDL::configureRenderer() {
-    if (SDL_RenderSetLogicalSize(pRenderer_, fs_eng::kScreenWidth, fs_eng::kScreenHeight) < 0 ||
-        SDL_RenderSetIntegerScale(pRenderer_, freeScaling_ ? SDL_FALSE : SDL_TRUE) < 0) {
-        throw InitializationFailedException(std::format("Could not set screen scale: {}", SDL_GetError()));
+// Configure SDL rendering for the current display settings.
+void SystemSDL::configureRenderer( )
+{
+    if ( SDL_RenderSetLogicalSize( pRenderer_, fs_eng::kScreenWidth, fs_eng::kScreenHeight ) < 0 ||
+         SDL_RenderSetIntegerScale( pRenderer_, freeScaling_ ? SDL_FALSE : SDL_TRUE ) < 0 )
+    {
+        throw InitializationFailedException(
+            std::format( "Could not set screen scale: {}", SDL_GetError( ) ) );
     }
+    captureWindowInputTransform( );
 }
 
-SDL_Window * SystemSDL::createWindow(bool fullscreen, int windowScale, bool freeScaling, int windowWidth, int windowHeight) {
+// Capture the mapping between window pixels and logical coordinates.
+void SystemSDL::captureWindowInputTransform( )
+{
+    float sx;
+    float sy;
+    SDL_RenderGetScale( pRenderer_, &sx, &sy );
+    inputScaleX_ = sx;
+    inputScaleY_ = sy;
+    SDL_RenderSetScale( pRenderer_, 1, 1 );
+    SDL_RenderGetViewport( pRenderer_, &inputViewport_ );
+    SDL_RenderSetScale( pRenderer_, sx, sy );
+    int windowWidth;
+    int windowHeight;
+    int outputWidth;
+    int outputHeight;
+    SDL_GetWindowSize( pWindow_, &windowWidth, &windowHeight );
+    SDL_GetRendererOutputSize( pRenderer_, &outputWidth, &outputHeight );
+    inputPixelRatioX_ = double( outputWidth ) / windowWidth;
+    inputPixelRatioY_ = double( outputHeight ) / windowHeight;
+}
+
+// Check whether the current input state allows camera movement.
+bool SystemSDL::acceptsCameraInput( )
+{
+    return pWindow_ && (SDL_GetWindowFlags( pWindow_ ) & SDL_WINDOW_INPUT_FOCUS) &&
+           !SDL_IsTextInputActive( ) && !(SDL_GetModState( ) & (KMOD_CTRL | KMOD_ALT));
+}
+
+// Check whether this window receives pointer events.
+bool SystemSDL::hasMouseFocus( )
+{
+    return pWindow_ && SDL_GetMouseFocus( ) == pWindow_;
+}
+
+// Return the requested horizontal and vertical camera motion.
+Point2D SystemSDL::cameraPanDirection( )
+{
+    if ( !acceptsCameraInput( ) )
+    {
+        return { 0, 0 };
+    }
+    const Uint8* keys = SDL_GetKeyboardState( nullptr );
+    return { int( keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT] ) -
+                 int( keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT] ),
+             int( keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN] ) -
+                 int( keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP] ) };
+}
+
+// Create the SDL game window with the selected scaling mode.
+SDL_Window* SystemSDL::createWindow( bool fullscreen, int windowScale, bool freeScaling, int windowWidth,
+                                     int windowHeight )
+{
     freeScaling_ = freeScaling;
     SDL_Window *sdlWindow = nullptr;
     if (fullscreen) {
-        sdlWindow = SDL_CreateWindow(FS_APPLICATION_TITLE,
+        sdlWindow =
+            SDL_CreateWindow( FS_APPLICATION_TITLE,
                              SDL_WINDOWPOS_UNDEFINED,
                              SDL_WINDOWPOS_UNDEFINED,
-                             fs_eng::kScreenWidth, fs_eng::kScreenHeight,
-                             SDL_WINDOW_FULLSCREEN_DESKTOP);
+                              fs_eng::kScreenWidth, fs_eng::kScreenHeight, SDL_WINDOW_FULLSCREEN_DESKTOP );
     } else {
-        sdlWindow = SDL_CreateWindow(FS_APPLICATION_TITLE,
+        sdlWindow = SDL_CreateWindow( FS_APPLICATION_TITLE,
                           SDL_WINDOWPOS_UNDEFINED,
                           SDL_WINDOWPOS_UNDEFINED,
                           fs_eng::kScreenWidth, fs_eng::kScreenHeight,
-                          SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
+                                      SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
                           );
     }
 
-    if (sdlWindow) {
-        SDL_SetWindowMinimumSize(sdlWindow, fs_eng::kScreenWidth, fs_eng::kScreenHeight);
-        if (!fullscreen) {
-            if (freeScaling_) {
-                const Point2D maximum = getMaxWindowSize(sdlWindow);
-                SDL_SetWindowSize(sdlWindow,
-                    std::min(std::clamp(windowWidth, kScreenWidth, 16384), maximum.x),
-                    std::min(std::clamp(windowHeight, kScreenHeight, 16384), maximum.y));
-            } else {
-                const int scale = fitWindowScale(sdlWindow, windowScale);
-                windowScale_ = scale;
-                SDL_SetWindowSize(sdlWindow, fs_eng::kScreenWidth * scale, fs_eng::kScreenHeight * scale);
-                FSINFO(Log::k_FLG_GFX, "SystemSDL", "createWindow",
-                    ("Window scale: requested %d, using %d (%dx%d)", windowScale, scale,
-                     fs_eng::kScreenWidth * scale, fs_eng::kScreenHeight * scale));
+    if ( sdlWindow )
+    {
+        SDL_SetWindowMinimumSize( sdlWindow, fs_eng::kScreenWidth, fs_eng::kScreenHeight );
+        if ( !fullscreen )
+        {
+            if ( freeScaling_ )
+            {
+                const Point2D maximum = getMaxWindowSize( sdlWindow );
+                SDL_SetWindowSize( sdlWindow,
+                                   std::min( std::clamp( windowWidth, kScreenWidth, 16384 ), maximum.x ),
+                                   std::min( std::clamp( windowHeight, kScreenHeight, 16384 ), maximum.y ) );
             }
-            SDL_SetWindowPosition(sdlWindow, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+            else
+            {
+                const int scale = fitWindowScale( sdlWindow, windowScale );
+                windowScale_ = scale;
+                SDL_SetWindowSize( sdlWindow, fs_eng::kScreenWidth * scale, fs_eng::kScreenHeight * scale );
+                FSINFO( Log::k_FLG_GFX, "SystemSDL", "createWindow",
+                        ("Window scale: requested %d, using %d (%dx%d)", windowScale, scale,
+                          fs_eng::kScreenWidth * scale, fs_eng::kScreenHeight * scale) );
+            }
+            SDL_SetWindowPosition( sdlWindow, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED );
         }
     }
     return sdlWindow;
 }
 
-Point2D SystemSDL::getMaxWindowSize(SDL_Window *window) {
+// Return the maximum usable window dimensions.
+Point2D SystemSDL::getMaxWindowSize( SDL_Window* window )
+{
     SDL_Rect usable;
-    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(window), &usable) == 0) {
-        int top = 0, left = 0, bottom = 0, right = 0;
-        if (SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right) < 0) {
+    if ( SDL_GetDisplayUsableBounds( SDL_GetWindowDisplayIndex( window ), &usable ) == 0 )
+    {
+        int top = 0;
+        int left = 0;
+        int bottom = 0;
+        int right = 0;
+        if ( SDL_GetWindowBordersSize( window, &top, &left, &bottom, &right ) < 0 )
+        {
             top = left = bottom = right = 0;
         }
-        return {std::max(kScreenWidth, usable.w - left - right),
-                std::max(kScreenHeight, usable.h - top - bottom)};
+        return { std::max( kScreenWidth, usable.w - left - right ),
+                 std::max( kScreenHeight, usable.h - top - bottom ) };
     }
-    return {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+    return { std::numeric_limits<int>::max( ), std::numeric_limits<int>::max( ) };
 }
 
-int SystemSDL::fitWindowScale(SDL_Window *window, int requestedScale) {
-    const Point2D maximum = getMaxWindowSize(window);
-    return std::min(std::clamp(requestedScale, 1, 8),
-                    std::min(maximum.x / kScreenWidth, maximum.y / kScreenHeight));
+// Choose the largest integer scale that fits the available space.
+int SystemSDL::fitWindowScale( SDL_Window* window, int requestedScale )
+{
+    const Point2D maximum = getMaxWindowSize( window );
+    return std::min( std::clamp( requestedScale, 1, 8 ),
+                     std::min( maximum.x / kScreenWidth, maximum.y / kScreenHeight ) );
 }
 
-void SystemSDL::snapWindowSize(int width, int height) {
-    if (freeScaling_ || (SDL_GetWindowFlags(pWindow_) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MINIMIZED))) {
+// Adjust the window to an integer multiple of the logical resolution.
+void SystemSDL::snapWindowSize( int width, int height )
+{
+    if ( freeScaling_ ||
+         (SDL_GetWindowFlags( pWindow_ ) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MINIMIZED)) )
+    {
         return;
     }
-    int currentWidth, currentHeight;
-    SDL_GetWindowSize(pWindow_, &currentWidth, &currentHeight);
+    int currentWidth;
+    int currentHeight;
+    SDL_GetWindowSize( pWindow_, &currentWidth, &currentHeight );
     // Resizing creates more size events. Ignore stale events to prevent a loop.
-    if (width != currentWidth || height != currentHeight) {
+    if ( width != currentWidth || height != currentHeight )
+    {
         return;
     }
-    const float widthScale = static_cast<float>(width) / fs_eng::kScreenWidth;
-    const float heightScale = static_cast<float>(height) / fs_eng::kScreenHeight;
+    const float widthScale = static_cast<float>( width ) / fs_eng::kScreenWidth;
+    const float heightScale = static_cast<float>( height ) / fs_eng::kScreenHeight;
     // Let either edge drive the resize, including when the other edge is fixed.
-    const float requested = std::abs(widthScale - windowScale_) >= std::abs(heightScale - windowScale_)
-        ? widthScale : heightScale;
-    windowScale_ = fitWindowScale(pWindow_, static_cast<int>(std::lround(requested)));
+    const float requested = std::abs( widthScale - windowScale_ ) >= std::abs( heightScale - windowScale_ )
+                                ? widthScale
+                                : heightScale;
+    windowScale_ = fitWindowScale( pWindow_, static_cast<int>( std::lround( requested ) ) );
     const int snappedWidth = fs_eng::kScreenWidth * windowScale_;
     const int snappedHeight = fs_eng::kScreenHeight * windowScale_;
-    if (SDL_GetWindowFlags(pWindow_) & SDL_WINDOW_MAXIMIZED) {
-        SDL_RestoreWindow(pWindow_);
+    if ( SDL_GetWindowFlags( pWindow_ ) & SDL_WINDOW_MAXIMIZED )
+    {
+        SDL_RestoreWindow( pWindow_ );
     }
-    SDL_GetWindowSize(pWindow_, &currentWidth, &currentHeight);
-    if (currentWidth != snappedWidth || currentHeight != snappedHeight) {
-        SDL_SetWindowSize(pWindow_, snappedWidth, snappedHeight);
+    SDL_GetWindowSize( pWindow_, &currentWidth, &currentHeight );
+    if ( currentWidth != snappedWidth || currentHeight != snappedHeight )
+    {
+        SDL_SetWindowSize( pWindow_, snappedWidth, snappedHeight );
     }
 }
 
@@ -330,84 +480,188 @@ void SystemSDL::showError(const char *errorMsg) {
  * @return True if ok.
  */
 bool SystemSDL::clearScreen() {
+    mapZoom_ = 1;
     SDL_SetRenderDrawColor(pRenderer_, 0x00, 0x00, 0x00, 0xFF);
     return SDL_RenderClear(pRenderer_);
 }
 
 void SystemSDL::updateScreen() {        
-    if (cursor_visible_) {
-        SDL_Rect dst;
+    {
+        fs_utl::DebugScope render( fs_utl::Metric::Render );
+        if ( cursor_visible_ )
+        {
+            SDL_Rect dst;
 
-        dst.x = cursor_x_ - cursor_hs_x_;
-        dst.y = cursor_y_ - cursor_hs_y_;
-        dst.w = dst.h = kCursorWidth;
+            dst.x = cursor_x_ - cursor_hs_x_;
+            dst.y = cursor_y_ - cursor_hs_y_;
+            dst.w = dst.h = kCursorWidth;
 
-        SDL_RenderCopy( pRenderer_, pCursorTexture_, &cursor_rect_, &dst );
-        drawTargetReadiness( );
-        update_cursor_ = false;
+            SDL_RenderCopy( pRenderer_, pCursorTexture_, &cursor_rect_, &dst );
+            drawTargetReadiness( );
+            update_cursor_ = false;
+        }
+
+        RenderDebugOverlay( pRenderer_, debugFont_, mapZoom_ );
     }
-
-    // Flip screen
+    if ( !captureScreenshot_.empty( ) )
+    {
+        const auto directory = std::move( captureScreenshot_ );
+        captureScreenshot_.clear( );
+        try
+        {
+            int width = 0;
+            int height = 0;
+            if ( SDL_GetRendererOutputSize( pRenderer_, &width, &height ) != 0 || width <= 0 || height <= 0 ||
+                 size_t( width ) * height > 32 * 1024 * 1024 )
+            {
+                throw std::runtime_error( "Invalid screenshot output size" );
+            }
+            std::vector<uint32_t> pixels( size_t( width ) * height );
+            if ( SDL_RenderReadPixels( pRenderer_, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data( ),
+                                       width * 4 ) != 0 )
+            {
+                throw std::runtime_error( SDL_GetError( ) );
+            }
+            saveCapturePng( directory / "screen.png", width, height, pixels );
+            std::ofstream manifest( directory / "manifest.txt", std::ios::app );
+            float sx = 1;
+            float sy = 1;
+            SDL_RenderGetScale( pRenderer_, &sx, &sy );
+            SDL_RenderSetScale( pRenderer_, 1, 1 );
+            SDL_Rect physical;
+            SDL_RenderGetViewport( pRenderer_, &physical );
+            SDL_RenderSetScale( pRenderer_, sx, sy );
+            manifest << "\nSCREEN output_size " << width << ' ' << height << "\nSCREEN physical_viewport "
+                     << physical.x << ' ' << physical.y << ' ' << physical.w << ' ' << physical.h
+                     << "\nSCREEN logical_scale " << sx << ' ' << sy
+                     << "\nSCREEN analysis_coordinates 640 400\n"
+                     << "SCREEN render_frame " << fs_utl::Telemetry::instance( ).renderFrame( ) << '\n';
+            manifest.close( );
+            if ( manifest.fail( ) )
+            {
+                throw std::runtime_error( "Cannot append screenshot transform" );
+            }
+            std::ofstream status( directory / "status.txt" );
+            status << "COMPLETE: frame.bin, map-input.png, map-lit.png and screen.png\n";
+            status.close( );
+            if ( status.fail( ) )
+            {
+                throw std::runtime_error( "Cannot finish capture status" );
+            }
+            Log::write( "INFO", "DebugCapture", "Capture complete: " + Log::pathText( directory ) );
+        }
+        catch ( const std::exception& e )
+        {
+            std::ofstream( directory / "status.txt" )
+                << "PARTIAL: lighting data saved; screenshot/status failed: " << e.what( ) << '\n';
+            Log::write( "ERROR", "DebugCapture", e.what( ) );
+        }
+    }
+    // Present can wait for VSync: keep it out of CPU Render.
+    fs_utl::DebugScope present( fs_utl::Metric::Present );
     SDL_RenderPresent( pRenderer_ );
 }
 
-void SystemSDL::setTargetReadiness(double readiness) {
-    readiness=std::clamp(readiness,-1.0,1.0);
-    if (readiness<1) readinessFadeStart_=-1;
-    else if (targetReadiness_>=0 && targetReadiness_<1) readinessFadeStart_=presentationTime_;
-    targetReadiness_=readiness;
-}
-
-void SystemSDL::drawTargetReadiness() {
-    double opacity=1;
-    if (targetReadiness_==1) {
-        if (readinessFadeStart_<0) return; // Already ready when entering or enabling the HUD.
-        const double t=std::clamp((presentationTime_-readinessFadeStart_)/0.25,0.0,1.0);
-        opacity=1-t*t*(3-2*t);
-    }
-    if (targetReadiness_>=0 && opacity>0) {
-        SDL_BlendMode previousBlend;
-        SDL_GetRenderDrawBlendMode(pRenderer_, &previousBlend);
-        SDL_SetRenderDrawBlendMode(pRenderer_,SDL_BLENDMODE_BLEND);
-        // Clockwise ring from twelve o'clock. The dim remainder stays at 50% opacity.
-        const bool red=cursor_rect_.x==72;
-        struct RingPixel { int x,y;double angle; };
-        static const auto ring=[] {
-            std::vector<RingPixel> pixels;
-            for (int y=-5;y<=5;++y) for (int x=-5;x<=5;++x) {
-                const int r2=x*x+y*y;
-                if (r2<21 || r2>30) continue;
-                double angle=std::atan2(double(x),double(-y));
-                if (angle<0) angle+=6.283185307179586;
-                pixels.push_back({x,y,angle});
-            }
-            std::sort(pixels.begin(),pixels.end(),[](auto a,auto b) {return a.angle<b.angle;});
-            return pixels;
-        }();
-        const auto filled=static_cast<size_t>(targetReadiness_*ring.size());
-        for (size_t i=0;i<ring.size();++i) {
-            SDL_SetRenderDrawColor(pRenderer_,red ? 255 : 235,red ? 60 : 235,red ? 8 : 255,
-                static_cast<Uint8>(std::lround((i<filled ? 255 : 128)*opacity)));
-            SDL_RenderDrawPoint(pRenderer_,cursor_x_+ring[i].x,cursor_y_+ring[i].y);
-        }
-        SDL_SetRenderDrawBlendMode(pRenderer_,previousBlend);
-    }
-}
-
-// Render the larger or smaller map area in its native pixel coordinates.
-bool SystemSDL::beginMapView( int width, int height )
+// Update the shot cycle displayed at the cursor.
+void SystemSDL::setTargetReadiness( double readiness )
 {
-    mapZoom_ = 511.0 / (width - 129);
-    if ( !mapTarget_ || width != mapWidth_ || height != mapHeight_ )
+    readiness = std::clamp( readiness, -1.0, 1.0 );
+    if ( readiness < 1 )
+    {
+        readinessFadeStart_ = -1;
+    }
+    else if ( targetReadiness_ >= 0 && targetReadiness_ < 1 )
+    {
+        readinessFadeStart_ = presentationTime_;
+    }
+    targetReadiness_ = readiness;
+}
+
+// Draw the cooldown ring for the current shot cycle.
+void SystemSDL::drawTargetReadiness( )
+{
+    double opacity = 1;
+    if ( targetReadiness_ == 1 )
+    {
+        if ( readinessFadeStart_ < 0 )
+        {
+            return;
+        } // Already ready when entering or enabling the HUD.
+        const double t = std::clamp( (presentationTime_-readinessFadeStart_) / 0.25, 0.0, 1.0 );
+        opacity = 1 - t * t * (3 - 2 * t);
+    }
+    if ( targetReadiness_ >= 0 && opacity > 0 )
+    {
+        SDL_BlendMode previousBlend;
+        SDL_GetRenderDrawBlendMode( pRenderer_, &previousBlend );
+        SDL_SetRenderDrawBlendMode( pRenderer_, SDL_BLENDMODE_BLEND );
+        // Clockwise ring from twelve o'clock. The dim remainder stays at 50% opacity.
+        const bool red = cursor_rect_.x == 72;
+        struct RingPixel
+        {
+            int x;
+            int y;
+            double angle;
+        };
+        static const auto ring = []
+        {
+            std::vector<RingPixel> pixels;
+            for ( int y = -5; y <= 5; ++y )
+            {
+                for ( int x = -5; x <= 5; ++x )
+                {
+                    const int r2 = x * x + y * y;
+                    if ( r2 < 21 || r2 > 30 )
+                    {
+                        continue;
+                    }
+                    double angle = std::atan2( double( x ), double( -y ) );
+                    if ( angle < 0 )
+                    {
+                        angle += 6.283185307179586;
+                    }
+                    pixels.push_back( { x, y, angle } );
+                }
+            }
+            std::sort( pixels.begin( ), pixels.end( ),
+                       []( auto a, auto b )
+                       {
+                           return a.angle < b.angle;
+                       } );
+            return pixels;
+        }( );
+        const auto filled = static_cast<size_t>( targetReadiness_ * ring.size( ) );
+        for ( size_t i = 0; i < ring.size( ); ++i )
+        {
+            SDL_SetRenderDrawColor(
+                pRenderer_, red ? 255 : 235, red ? 60 : 235, red ? 8 : 255,
+                static_cast<Uint8>( std::lround( (i < filled ? 255 : 128) * opacity ) ) );
+            SDL_RenderDrawPoint( pRenderer_, cursor_x_ + ring[i].x, cursor_y_ + ring[i].y );
+        }
+        SDL_SetRenderDrawBlendMode( pRenderer_, previousBlend );
+    }
+}
+
+// Prepare the map rendering target for this view.
+bool SystemSDL::beginMapView( int width, int height, double zoom )
+{
+    captureWindowInputTransform( );
+    if ( mapTarget_ && (width != mapWidth_ || height != mapHeight_) )
     {
         SDL_DestroyTexture( mapTarget_ );
-        mapTarget_ = SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, width, height );
-        mapWidth_ = width;
-        mapHeight_ = height;
+        mapTarget_ = nullptr;
+    }
+    mapWidth_ = width;
+    mapHeight_ = height;
+    mapZoom_ = zoom;
+    if ( !mapTarget_ )
+    {
+        mapTarget_ = SDL_CreateTexture( pRenderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, width,
+                                        height );
     }
     if ( !mapTarget_ || SDL_SetRenderTarget( pRenderer_, mapTarget_ ) != 0 )
     {
-        return false;
+        throw InitializationFailedException( "Cannot create map zoom render target" );
     }
     SDL_SetTextureBlendMode( mapTarget_, SDL_BLENDMODE_NONE );
     SDL_SetTextureScaleMode( mapTarget_, SDL_ScaleModeNearest );
@@ -419,20 +673,53 @@ bool SystemSDL::beginMapView( int width, int height )
     return true;
 }
 
-// Restore the presentation transform and draw only the map next to the HUD.
-void SystemSDL::endMapView( double zoom )
+// Finish the map rendering pass.
+void SystemSDL::endMapView( )
 {
+    fs_utl::DebugScope profile( fs_utl::Metric::MapCompose );
     SDL_SetRenderTarget( pRenderer_, nullptr );
     configureRenderer( );
     const SDL_Rect source{ 129, 0, mapWidth_ - 129, mapHeight_ };
-    const SDL_FRect destination{ 129, 0, float( source.w * zoom ), float( source.h * zoom ) };
+    const SDL_FRect destination{ 129, 0, static_cast<float>( (mapWidth_-129) * mapZoom_ ),
+                                 static_cast<float>( mapHeight_ * mapZoom_ ) };
+    const SDL_Rect clip{ 129, 0, 511, 400 };
+    SDL_RenderSetClipRect( pRenderer_, &clip );
     SDL_RenderCopyF( pRenderer_, mapTarget_, &source, &destination );
+    SDL_RenderSetClipRect( pRenderer_, nullptr );
 }
 
 // Prepare the per-pixel lighting buffers for the frame.
 bool SystemSDL::beginFlatLighting( )
 {
-    const int step = fs_eng::SceneLighting::instance( ).lights.screenSpace && mapZoom_ == 0.5 ? 2 : 1;
+    const int mode = fs_utl::DebugConsole::instance( ).cpuMap;
+    if ( mode != cpuMode_ )
+    {
+        cpuMode_ = mode;
+        cpuCompared_ = false;
+    }
+    if ( mode )
+    {
+        if ( !cpuMap_ || cpuMap_->surface->w != mapWidth_ || cpuMap_->surface->h != mapHeight_ )
+        {
+            cpuMap_ = std::make_shared<CpuMapFrame>( );
+            cpuMap_->surface =
+                SDL_CreateRGBSurfaceWithFormat( 0, mapWidth_, mapHeight_, 32, SDL_PIXELFORMAT_ARGB8888 );
+            if ( !cpuMap_->surface )
+            {
+                throw InitializationFailedException( SDL_GetError( ) );
+            }
+            cpuMap_->renderer = SDL_CreateSoftwareRenderer( cpuMap_->surface );
+            if ( !cpuMap_->renderer )
+            {
+                throw InitializationFailedException( SDL_GetError( ) );
+            }
+        }
+        cpuMap_->verify = mode == 2;
+        CpuMapFrame::active = cpuMap_;
+        SDL_SetRenderDrawColor( cpuMap_->renderer, 0, 0, 0, 255 );
+        SDL_RenderClear( cpuMap_->renderer );
+    }
+    const int step = fs_utl::DebugConsole::instance( ).lights.screenSpace && mapZoom_ == 0.5 ? 2 : 1;
     if ( lightSourceWidth_ != mapWidth_ || lightSourceHeight_ != mapHeight_ || step != lightSampling_.step )
     {
         if ( lightTarget_ )
@@ -462,11 +749,13 @@ bool SystemSDL::beginFlatLighting( )
     }
     if ( !lightTarget_ || !lightOutput_ )
     {
+        CpuMapFrame::active.reset( );
         return false;
     }
     lightPreviousTarget_ = SDL_GetRenderTarget( pRenderer_ );
     if ( SDL_SetRenderTarget( pRenderer_, lightTarget_ ) != 0 )
     {
+        CpuMapFrame::active.reset( );
         return false;
     }
     SDL_RenderSetScale( pRenderer_, 1, 1 );
@@ -480,8 +769,8 @@ bool SystemSDL::beginFlatLighting( )
 // Sample the environmental lighting for a map pixel.
 fs_utl::EnvironmentView SystemSDL::sampleEnvironment( )
 {
-    const auto& console = fs_eng::SceneLighting::instance( );
-    return environmentState_.sample( console.environment, sceneTime_,
+    const auto& console = fs_utl::DebugConsole::instance( );
+    return environmentState_.sample( console.environment, presentationTime_,
                                      console.lights.enabled ? console.lights.ambient / 100.0 : 1.0,
                                      campaignHour_ );
 }
@@ -491,21 +780,90 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
                                  int halfHeight, FlatShadowStats* shadowStats,
                                  const std::vector<FlatLightReceiver>* receivers )
 {
+    auto* capture = LightCapture::active;
+    auto* probe = LightInspection::active;
+    const bool sample =
+        probe && probe->x >= 129 && probe->x < lightWidth_ && probe->y >= 0 && probe->y < lightHeight_;
+    const size_t probeIndex = sample ? size_t( probe->y ) * lightWidth_ + probe->x : 0;
+    if ( probe )
+    {
+        probe->valid = false;
+    }
     if ( shadowStats )
     {
         *shadowStats = { };
     }
-    const auto settings = fs_eng::SceneLighting::instance( ).lights;
+    const auto settings = fs_utl::DebugConsole::instance( ).lights;
     const auto environment = sampleEnvironment( );
     const float ambient = float( std::clamp( environment.ambient, 0.0, 1.0 ) );
     const float intensity =
         ambient + ((std::max)( ambient, settings.intensity / 100.0f ) - ambient) *
                       float( environment.artificialLightStrength( settings.dayAuto != 0 ) );
+    if ( fs_utl::DebugConsole::instance( ).weatherStats )
+    {
+        fs_utl::DebugScreenText(
+            136, 380,
+            std::format( "ENV {} {:05.2f}h / ambient {:.0f}% / steps {} / flash {}",
+                         fs_utl::weatherNames[int( fs_utl::DebugConsole::instance( ).environment.weather )],
+                         environment.hour, environment.ambient * 100,
+                         fs_utl::DebugConsole::instance( ).environment.steps,
+                         environment.flash > 0 ? "ON" : "off" ) );
+    }
     lightPixels_.resize( lightWidth_ * lightHeight_ );
     auto& readPixels = lightSampling_.step == 1 ? lightPixels_ : lightSourcePixels_;
     readPixels.resize( size_t( lightSourceWidth_ ) * lightSourceHeight_ );
-    bool success = SDL_RenderReadPixels( pRenderer_, nullptr, SDL_PIXELFORMAT_ARGB8888, readPixels.data( ),
+    bool success;
+    {
+        fs_utl::DebugScope profile( fs_utl::Metric::LightReadback );
+        if ( CpuMapFrame::active && !cpuMap_->verify )
+        {
+            success = SDL_RenderFlush( cpuMap_->renderer ) == 0;
+            for ( int y = 0; y < lightSourceHeight_; ++y )
+            {
+                std::memcpy( readPixels.data( ) + size_t( y ) * lightSourceWidth_,
+                             static_cast<const uint8_t*>( cpuMap_->surface->pixels ) +
+                                 size_t( y ) * cpuMap_->surface->pitch,
+                             lightSourceWidth_ * 4 );
+            }
+        }
+        else
+        {
+            success = SDL_RenderReadPixels( pRenderer_, nullptr, SDL_PIXELFORMAT_ARGB8888, readPixels.data( ),
                                             lightSourceWidth_ * 4 ) == 0;
+        }
+    }
+    if ( CpuMapFrame::active && cpuMap_->verify && !cpuCompared_ )
+    {
+        if ( SDL_RenderFlush( cpuMap_->renderer ) != 0 )
+        {
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+        size_t different = 0;
+        int maxChannelDelta = 0;
+        for ( int y = 0; y < lightSourceHeight_; ++y )
+        {
+            for ( int x = 129; x < lightSourceWidth_; ++x )
+            {
+                const auto a = readPixels[size_t( y ) * lightSourceWidth_ + x];
+                const auto b = static_cast<const uint32_t*>(
+                    cpuMap_->surface->pixels )[size_t( y ) * (cpuMap_->surface->pitch/4) + x];
+                if ( (a & 0xffffff) != (b & 0xffffff) )
+                {
+                    ++different;
+                }
+                for ( int shift : { 0, 8, 16 } )
+                {
+                    maxChannelDelta = std::max( maxChannelDelta, std::abs( int( (a >> shift) & 255 ) -
+                                                                           int( (b >> shift) & 255 ) ) );
+                }
+            }
+        }
+        Log::write( "INFO", "CpuMap",
+                    std::format( "RGB comparison: different={} pixels={} max_channel_delta={}", different,
+                                 (lightSourceWidth_-129) * lightSourceHeight_, maxChannelDelta ) );
+        cpuCompared_ = true;
+    }
+    CpuMapFrame::active.reset( );
     if ( success && lightSampling_.step > 1 )
     {
         for ( int y = 0; y < lightHeight_; ++y )
@@ -518,8 +876,29 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
             }
         }
     }
+    if ( capture && success )
     {
-
+        capture->width = lightWidth_;
+        capture->height = lightHeight_;
+        capture->sampling = lightSampling_.step;
+        capture->halfWidth = halfWidth;
+        capture->halfHeight = halfHeight;
+        capture->radius = settings.radius;
+        capture->ambient = ambient;
+        capture->intensity = intensity;
+        capture->falloff = settings.falloff;
+        capture->steps = settings.shadowSteps;
+        capture->shadows = settings.shadows != 0;
+        capture->gouraud = settings.gouraud != 0;
+        capture->lights = lights;
+        capture->input = lightPixels_;
+        if ( receivers )
+        {
+            capture->receivers = *receivers;
+        }
+    }
+    {
+        fs_utl::DebugScope profile( fs_utl::Metric::LightPalette );
         bool changed = !lightPaletteValid_;
         for ( int i = 0; i < 256; ++i )
         {
@@ -570,7 +949,7 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
     if ( success )
     {
         {
-
+            fs_utl::DebugScope profile( fs_utl::Metric::AgentLight );
             FlatShadowStats stats;
             if ( settings.shadows )
             {
@@ -593,12 +972,27 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
             {
                 *shadowStats = stats;
             }
+            if ( capture )
+            {
+                capture->agentLevels.assign( lightLevels_.begin( ), lightLevels_.end( ) );
+            }
+            if ( sample )
+            {
+                probe->ambient = ambient;
+                probe->intensity = intensity;
+                probe->shadowed = settings.shadows != 0;
+                probe->ownerBuffer = receivers && receivers->size( ) == lightLevels_.size( );
+                probe->owner = probe->ownerBuffer && (*receivers)[probeIndex].x >= 0 &&
+                               (*receivers)[probeIndex].y >= 0 && (*receivers)[probeIndex].z >= 0;
+                probe->receiver = probe->owner ? (*receivers)[probeIndex] : FlatLightReceiver{ };
+                probe->agentLevel = lightLevels_[probeIndex];
+            }
         }
         auto* emission = EmissionFrame::active;
         if ( emission && emission->mask.size( ) == lightPixels_.size( ) )
         {
             {
-
+                fs_utl::DebugScope profile( fs_utl::Metric::LocalLight );
                 emission->illuminate( lightLevels_, receivers, ambient, settings.gouraud != 0 );
             }
             emission->emissivePixels = std::count_if( emission->mask.begin( ), emission->mask.end( ),
@@ -607,7 +1001,7 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
                                                           return value != 0;
                                                       } );
             {
-
+                fs_utl::DebugScope profile( fs_utl::Metric::Glow );
                 emission->buildGlow( emissionGlow_, lightPixels_, receivers );
             }
         }
@@ -615,9 +1009,28 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
         {
             emission = nullptr;
         }
+        if ( capture )
+        {
+            capture->localLevels.assign( lightLevels_.begin( ), lightLevels_.end( ) );
+            if ( emission )
+            {
+                capture->local = emission->local;
+                capture->locals = emission->sources;
+                capture->mask = emission->mask;
+            }
+        }
+        if ( sample )
+        {
+            probe->localLevel = lightLevels_[probeIndex];
+            probe->emission = emission ? emission->mask[probeIndex] / 255.0f : 0;
+            probe->finalLevel = (std::max)( probe->localLevel, probe->emission );
+            inspectLightContributions( *probe, lights, emission, settings.radius, halfWidth, halfHeight,
+                                       settings.falloff, settings.shadowSteps, settings.shadows != 0,
+                                       settings.gouraud != 0 );
+        }
         bool paletteWeather = false;
         {
-
+            fs_utl::DebugScope profile( fs_utl::Metric::WeatherPalette );
             if ( environment.enabled )
             {
                 weatherPalettes_.loadOriginals( );
@@ -637,7 +1050,7 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
         int phaseX = 0;
         int phaseY = 0;
         {
-
+            fs_utl::DebugScope profile( fs_utl::Metric::PixelShade );
             std::array<int, 64> ambientShades;
             std::array<float, 64> thresholds;
             const int period = settings.dither ? settings.dither : 1;
@@ -650,12 +1063,14 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
                     ambientShades[y * period + x] = lightShade( ambient, x, y, settings.dither );
                 }
             }
-            const bool stableDither = mapZoom_ < 1;
+            const bool stableDither = fs_utl::DebugConsole::instance( ).zoomStable && mapZoom_ < 1;
             phaseX = stableDither ? ((lightMapOrigin_.x-129) % period + period) % period : 0;
             phaseY = stableDither ? (lightMapOrigin_.y % period + period) % period : 0;
             const auto& rgbSources = lightRgb_;
+            const int workers =
+                environment.enabled && !paletteWeather ? 1 : fs_utl::DebugConsole::instance( ).lightWorkers;
             colorRows_.run(
-                lightHeight_, 1,
+                lightHeight_, workers,
                 [&]( int first, int last )
                 {
                     for ( int y = first; y < last; ++y )
@@ -724,16 +1139,66 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
                 } );
         }
         {
-
-            weatherParticles( lightPixels_, lightWidth_, lightHeight_, environment, sceneTime_,
+            fs_utl::DebugScope profile( fs_utl::Metric::WeatherParticles );
+            weatherParticles( lightPixels_, lightWidth_, lightHeight_, environment, presentationTime_,
                               receivers, lightSampling_, &lightLevels_ );
         }
+        if ( sample )
         {
-
+            probe->shade = lightShade( probe->finalLevel, lightSampling_.sourceX( probe->x ) + phaseX,
+                                       lightSampling_.sourceY( probe->y ) + phaseY, settings.dither );
+            probe->rgb = lightPixels_[probeIndex];
+        }
+        auto& console = fs_utl::DebugConsole::instance( );
+        if ( console.renderDigest && !console.open )
+        {
+            console.renderDigest = false;
+            uint64_t rgb = 14695981039346656037ull;
+            uint64_t owners = rgb;
+            uint64_t mask = rgb;
+            uint64_t levels = rgb;
+            auto mix = []( uint64_t& hash, uint64_t value )
+            {
+                for ( int b = 0; b < 8; ++b )
+                {
+                    hash ^= uint8_t( value >> (b*8) );
+                    hash *= 1099511628211ull;
+                }
+            };
+            for ( int y = 0; y < lightHeight_; ++y )
+            {
+                for ( int x = 129; x < lightWidth_; ++x )
+                {
+                    const size_t i = size_t( y ) * lightWidth_ + x;
+                    mix( rgb, lightPixels_[i] & 0xffffffu );
+                    mix( levels, std::bit_cast<uint32_t>( lightLevels_[i] ) );
+                    if ( receivers && receivers->size( ) == lightPixels_.size( ) )
+                    {
+                        const auto& r = (*receivers)[i];
+                        mix( owners, uint16_t( r.x ) );
+                        mix( owners, uint16_t( r.y ) );
+                        mix( owners, uint16_t( r.z ) );
+                        mix( owners, uint8_t( r.surface ) );
+                        mix( owners, r.object );
+                        mix( owners, r.localX );
+                        mix( owners, r.localY );
+                        mix( owners, r.smooth );
+                    }
+                    if ( emission )
+                    {
+                        mix( mask, emission->mask[i] );
+                    }
+                }
+            }
+            Log::write( "INFO", "RenderDigest", std::format( "rgb={:016x} rec={:016x}", rgb, owners ) );
+            Log::write( "INFO", "RenderDigest", std::format( "mask={:016x} levels={:016x}", mask, levels ) );
+        }
+        {
+            fs_utl::DebugScope profile( fs_utl::Metric::LightUpload );
             success = SDL_UpdateTexture( lightOutput_, nullptr, lightPixels_.data( ), lightWidth_ * 4 ) == 0;
         }
     }
-
+    fs_utl::DebugScope copyProfile( fs_utl::Metric::LightCopy );
     SDL_SetRenderTarget( pRenderer_, lightPreviousTarget_ );
     const SDL_Rect area{ 129, 0, lightSourceWidth_ - 129, lightSourceHeight_ };
     const SDL_Rect reduced{ 129, 0, lightWidth_ - 129, lightHeight_ };
@@ -743,6 +1208,76 @@ bool SystemSDL::endFlatLighting( const Palette& palette, const std::vector<FlatL
                          &area ) != 0 )
     {
         success = false;
+    }
+    if ( probe )
+    {
+        probe->valid = sample && success;
+    }
+    if ( capture && success )
+    {
+        try
+        {
+            capture->output = lightPixels_;
+            capture->save( capture->directory / "frame.bin" );
+            saveCapturePng( capture->directory / "map-input.png", lightWidth_, lightHeight_, capture->input );
+            saveCapturePng( capture->directory / "map-lit.png", lightWidth_, lightHeight_, capture->output );
+            std::ofstream manifest( capture->directory / "manifest.txt" );
+            manifest.precision( 17 );
+            SDL_RendererInfo rendererInfo{ };
+            SDL_GetRendererInfo( pRenderer_, &rendererInfo );
+            manifest << "Renderer " << (rendererInfo.name ? rendererInfo.name : "unknown") << "\nSDL "
+                     << SDL_GetRevision( ) << "\nBuild " << __DATE__ << ' ' << __TIME__;
+#ifdef _DEBUG
+            manifest << " Debug\n";
+#else
+            manifest << " Release\n";
+#endif
+            manifest << capture->metadata << "\nSAMPLED PIPELINE\nsize " << lightWidth_ << ' ' << lightHeight_
+                     << "\nsampling " << lightSampling_.step << "\npresentation_time " << presentationTime_
+                     << "\nexposure " << presentationExposure_ << "\neffective_hour " << environment.hour
+                     << "\nambient " << ambient << "\npeak " << intensity << "\nweather_flash "
+                     << environment.flash << "\nweather_rain " << environment.rain << "\nweather_snow "
+                     << environment.snow << "\nweather_palette_weights";
+            for ( auto weight : environment.paletteWeights )
+            {
+                manifest << ' ' << weight;
+            }
+            manifest
+                << "\nREPLAY: light_capture.exe <this-directory> [screenX screenY]\n"
+                << "Frozen renderer inputs and retained FOV; does not resume AI or campaign actions.\n"
+                << "Field replay covers agent/local brightness (float/P125); schema 1 retains binary64 storage.\n"
+                << "Final RGB/weather/glow are retained as images, not recalculated.\n"
+                << "No original GAME/MAP/HPAL/HBLK files are copied. Images are rendered diagnostics.\n";
+            manifest.close( );
+            if ( manifest.fail( ) )
+            {
+                throw std::runtime_error( "Cannot write capture manifest" );
+            }
+            std::ofstream shades( capture->directory / "palette-shades.csv" );
+            shades << "material,shade,argb_before_weather\n";
+            for ( int i = 0; i < 256; ++i )
+            {
+                for ( int j = 0; j < 33; ++j )
+                {
+                    shades << i << ',' << j << ',' << lightShades_[i][j] << '\n';
+                }
+            }
+            shades.close( );
+            if ( shades.fail( ) )
+            {
+                throw std::runtime_error( "Cannot write palette diagnostics" );
+            }
+            captureScreenshot_ = capture->directory;
+            capture->rendered = true;
+            std::ofstream( capture->directory / "status.txt" )
+                << "LIGHTING SAVED: waiting for same-frame screenshot before Present\n";
+        }
+        catch ( const std::exception& e )
+        {
+            std::ofstream( capture->directory / "status.txt" )
+                << "ERROR writing lighting capture: " << e.what( ) << '\n';
+            Log::write( "ERROR", "DebugCapture", e.what( ) );
+        }
     }
     return success;
 }
@@ -767,19 +1302,22 @@ bool SystemSDL::resetRenderTarget() {
 bool SystemSDL::setViewport(int x, int y, int width, int height) {
     // SDL viewport origins are absolute, including the letterbox offset.
     // Save/restore in output pixels to avoid rounding a fractional scale twice.
-    float sx, sy;
-    SDL_RenderGetScale(pRenderer_, &sx, &sy);
-    SDL_RenderSetScale(pRenderer_, 1.0f, 1.0f);
-    if (!viewportActive_) {
-        SDL_RenderGetViewport(pRenderer_, &viewportBeforeClip_);
+    float sx;
+    float sy;
+    SDL_RenderGetScale( pRenderer_, &sx, &sy );
+    SDL_RenderSetScale( pRenderer_, 1.0f, 1.0f );
+    if ( !viewportActive_ )
+    {
+        SDL_RenderGetViewport( pRenderer_, &viewportBeforeClip_ );
     }
-    SDL_Rect rect {viewportBeforeClip_.x + static_cast<int>(std::lround(x * sx)),
-                   viewportBeforeClip_.y + static_cast<int>(std::lround(y * sy)),
-                   static_cast<int>(std::lround(width * sx)),
-                   static_cast<int>(std::lround(height * sy))};
-    const int result = SDL_RenderSetViewport(pRenderer_, &rect);
-    SDL_RenderSetScale(pRenderer_, sx, sy);
-    if (result) {
+    SDL_Rect rect{ viewportBeforeClip_.x + static_cast<int>( std::lround( x * sx ) ),
+                   viewportBeforeClip_.y + static_cast<int>( std::lround( y * sy ) ),
+                   static_cast<int>( std::lround( width * sx ) ),
+                   static_cast<int>( std::lround( height * sy ) ) };
+    const int result = SDL_RenderSetViewport( pRenderer_, &rect );
+    SDL_RenderSetScale( pRenderer_, sx, sy );
+    if ( result )
+    {
         FSERR(Log::k_FLG_GFX, "SystemSDL", "setViewport", ("Critical error, Could not set viewport! SDL Error : %s", SDL_GetError()))
         return false;
     }
@@ -793,15 +1331,18 @@ bool SystemSDL::setViewport(int x, int y, int width, int height) {
  * @return True if ok
  */
 bool SystemSDL::resetViewport() {
-    if (!viewportActive_) {
+    if ( !viewportActive_ )
+    {
         return true;
     }
-    float sx, sy;
-    SDL_RenderGetScale(pRenderer_, &sx, &sy);
-    SDL_RenderSetScale(pRenderer_, 1.0f, 1.0f);
-    const int result = SDL_RenderSetViewport(pRenderer_, &viewportBeforeClip_);
-    SDL_RenderSetScale(pRenderer_, sx, sy);
-    if (result) {
+    float sx;
+    float sy;
+    SDL_RenderGetScale( pRenderer_, &sx, &sy );
+    SDL_RenderSetScale( pRenderer_, 1.0f, 1.0f );
+    const int result = SDL_RenderSetViewport( pRenderer_, &viewportBeforeClip_ );
+    SDL_RenderSetScale( pRenderer_, sx, sy );
+    if ( result )
+    {
         FSERR(Log::k_FLG_GFX, "SystemSDL", "resetViewport", ("Critical error, Could not reset viewport! SDL Error : %s", SDL_GetError()))
         return false;
     }
@@ -875,15 +1416,37 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
 
     evtOut.type = EVT_NONE;
 
-    if (SDL_PollEvent(&evtIn)) {
+    while ( SDL_PollEvent( &evtIn ) )
+    {
+        if ( HandleDebugEvent( evtIn, debugPreviousTextInput_ ) )
+        {
+            continue;
+        }
         switch (evtIn.type) {
         case SDL_QUIT:
             evtOut.quit.type = EVT_QUIT;
             break;
         case SDL_WINDOWEVENT:
-            if (evtIn.window.windowID == SDL_GetWindowID(pWindow_) &&
-                evtIn.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-                snapWindowSize(evtIn.window.data1, evtIn.window.data2);
+            if ( evtIn.window.windowID == SDL_GetWindowID( pWindow_ ) && audio_ )
+            {
+                switch ( evtIn.window.event )
+                {
+                    case SDL_WINDOWEVENT_FOCUS_LOST:
+                    case SDL_WINDOWEVENT_MINIMIZED:
+                    case SDL_WINDOWEVENT_HIDDEN:
+                        audio_->setWindowFocus( false );
+                        break;
+                    case SDL_WINDOWEVENT_FOCUS_GAINED:
+                        audio_->setWindowFocus( true );
+                        break;
+                    default:
+                        break;
+                }
+            }
+            if ( evtIn.window.windowID == SDL_GetWindowID( pWindow_ ) &&
+                 evtIn.window.event == SDL_WINDOWEVENT_SIZE_CHANGED )
+            {
+                snapWindowSize( evtIn.window.data1, evtIn.window.data2 );
             }
             break;
         case SDL_TEXTINPUT:
@@ -899,6 +1462,12 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
             break;
         case SDL_KEYDOWN:
             {
+                // Pause keys are edge-triggered. Text repetition uses SDL_TEXTINPUT.
+                if ( evtIn.key.repeat &&
+                     (evtIn.key.keysym.sym == SDLK_SPACE || evtIn.key.keysym.sym == SDLK_p) )
+                {
+                    break;
+                }
             // Check if key pressed is a modifier
             switch(evtIn.key.keysym.sym) {
                 case SDLK_RSHIFT:
@@ -923,8 +1492,7 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
                     // We pass the event only if it's not a allowed modifier key
                     // Plus, the application receives event only when key is pressed
                     // not released.
-                    if ( !evtIn.key.repeat || (evtIn.key.keysym.sym != SDLK_SPACE && evtIn.key.keysym.sym != SDLK_p) )
-                        fillKeyEvent( evtIn.key.keysym, evtOut );
+                    fillKeyEvent(evtIn.key.keysym, evtOut);
                     break;
                 } // end switch
             } // end case SDL_KEYDOWN
@@ -991,9 +1559,13 @@ bool SystemSDL::pumpEvents(FS_Event &evtOut) {
         default:
             break;
         }
+        if ( evtOut.type != EVT_NONE )
+        {
+            return true;
+        }
     }
 
-    return evtOut.type != EVT_NONE;
+    return false;
 }
 
 void SystemSDL::delay(uint32_t msec) {
@@ -1017,6 +1589,15 @@ void SystemSDL::drawPoint (Point2D position, fs_eng::FSColor color) {
     if ( const auto* emission = EmissivePrimitiveScope::active )
     {
         emission->stamp( position.x, position.y );
+    }
+    if ( const auto cpu = CpuMapFrame::active )
+    {
+        SDL_SetRenderDrawColor( cpu->renderer, color.r, color.g, color.b, color.a );
+        SDL_RenderDrawPoint( cpu->renderer, position.x, position.y );
+        if ( !cpu->verify )
+        {
+            return;
+        }
     }
     SDL_SetRenderDrawColor( pRenderer_, color.r, color.g, color.b, color.a );
     SDL_RenderDrawPoint(pRenderer_, position.x, position.y);
@@ -1165,6 +1746,15 @@ void SystemSDL::drawLine(Point2D start, Point2D end, fs_eng::FSColor color) {
         }
         return;
     }
+    if ( const auto cpu = CpuMapFrame::active )
+    {
+        SDL_SetRenderDrawColor( cpu->renderer, color.r, color.g, color.b, color.a );
+        SDL_RenderDrawLine( cpu->renderer, start.x, start.y, end.x, end.y );
+        if ( !cpu->verify )
+        {
+            return;
+        }
+    }
     SDL_SetRenderDrawColor( pRenderer_, color.r, color.g, color.b, color.a );
     SDL_RenderDrawLine( pRenderer_, start.x, start.y, end.x, end.y );
 }
@@ -1232,13 +1822,18 @@ bool SystemSDL::loadCursorSprites() {
  * \return See SDL_GetMouseState.
  */
 uint32_t SystemSDL::getMousePos(Point2D &point) {
-    int x, y;
-    const uint32_t state = SDL_GetMouseState(&x, &y);
-    float logicalX, logicalY;
-    SDL_RenderWindowToLogical(pRenderer_, x, y, &logicalX, &logicalY);
+    int x;
+    int y;
+    const uint32_t state = SDL_GetMouseState( &x, &y );
+    if ( !SDL_GetRenderTarget( pRenderer_ ) )
+    {
+        captureWindowInputTransform( );
+    }
+    const double logicalX = (x * inputPixelRatioX_ - inputViewport_.x) / inputScaleX_;
+    const double logicalY = (y * inputPixelRatioY_ - inputViewport_.y) / inputScaleY_;
     // Keep points in the bars outside the game, including just left/above it.
-    point.x = cursor_x_ = static_cast<int>(std::floor(logicalX));
-    point.y = cursor_y_ = static_cast<int>(std::floor(logicalY));
+    point.x = cursor_x_ = static_cast<int>( std::floor( logicalX ) );
+    point.y = cursor_y_ = static_cast<int>( std::floor( logicalY ) );
     return state;
 }
 

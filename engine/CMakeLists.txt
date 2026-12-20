@@ -23,6 +23,7 @@
 set(HEADER_LIST
     "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/enginecommon.h"
     "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/base_app.h"
+    "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/frame_limiter.h"
     "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/appcontext.h"
     "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/config.h"
     "${PROJECT_SOURCE_DIR}/engine/include/fs-engine/system/system.h"
@@ -88,7 +89,7 @@ find_package (CLI11 REQUIRED)
 find_package (utf8cpp REQUIRED)
 
 # This is the main library for this directory
-add_library(fs_engine ${SOURCE_LIST} ${HEADER_LIST} src/sound/voc.cpp)
+add_library( fs_engine ${SOURCE_LIST} ${HEADER_LIST} src/sound/voc.cpp )
 add_library(Freesynd::Engine ALIAS fs_engine)
 
 # We need this directory, and users of our library will need it too
@@ -116,11 +117,13 @@ if (USE_SYSTEM_SDL)
     endif ()
 
     add_library(fs_engine_sdl STATIC
-                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/system_sdl.cpp"
-                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.cpp"
+        "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/system_sdl.cpp"
+        "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/debug_overlay.cpp"
+        "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.cpp"
 
-                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/system_sdl.h"
-                  "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.h"
+        "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/system_sdl.h"
+        "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/debug_overlay.h"
+        "${PROJECT_SOURCE_DIR}/engine/src/system/sdl/fstexture_sdl.h"
                 )
     add_library(Freesynd::Engine::Sdl ALIAS fs_engine_sdl)
 
@@ -144,11 +147,11 @@ if (USE_SDL_MIXER)
     add_subdirectory(extern)
 
     add_library(fs_engine_sdlmixer STATIC
-                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.cpp"
-                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.cpp"
+        "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.cpp"
+        "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.cpp"
 
-                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.h"
-                  "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.h"
+        "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixeraudio.h"
+        "${PROJECT_SOURCE_DIR}/engine/src/sound/mixer/sdlmixersound.h"
                 )
     add_library(Freesynd::Engine::SdlMixer ALIAS fs_engine_sdlmixer)
 

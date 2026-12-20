@@ -187,11 +187,14 @@ void Font::drawText(int x, int y, const std::string& text, bool x2) {
                     y_offset = 2 * sc;
                 }
 
-                sprites_->drawSprite(sprite->id(), x, y + y_offset, false, x2);
+                sprites_->drawSprite( fs_utl::checkedNarrow<int>( sprite->id( ) ), x, y + y_offset, false,
+                                      x2 );
 
                 x += sprite->width() * sc - sc;
             }
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             continue;
         }
     } //end of while
@@ -216,7 +219,9 @@ int Font::textWidth(const std::string& text, bool x2) {
             if (s) {
                 x += s->width() * sc - sc;
             }
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             continue;
         }
     } //end of while
@@ -326,11 +331,14 @@ void MenuFont::drawText(int x, int y, const std::string& text, bool highlighted,
                 }
 
                 //sprite->draw(x, y + y_offset, 0, false, x2);
-                sprites_->drawSprite(sprite->id(), x, y + y_offset, false, x2);
+                sprites_->drawSprite( fs_utl::checkedNarrow<int>( sprite->id( ) ), x, y + y_offset, false,
+                                      x2 );
 
                 x += sprite->width() * sc - sc;
             }
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             continue;
         }
     } //end of while
@@ -356,7 +364,7 @@ GameFont::GameFont(SpriteManager *sprites, int offset, char base,
 void GameFont::drawText(int x, int y, const std::string& text, fs_eng::FSColor toColor) {
     int sc = 1;
     int ox = x;
-    uint8_t fromColor = 252;
+
 
     std::string newText(text);
     std::string::iterator b = newText.begin();
@@ -391,11 +399,13 @@ void GameFont::drawText(int x, int y, const std::string& text, fs_eng::FSColor t
                 }
 
                 sprites_->setColorModulation(toColor);
-                sprites_->drawSprite(sprite->id(), x, y + y_offset);
+                sprites_->drawSprite( fs_utl::checkedNarrow<int>( sprite->id( ) ), x, y + y_offset );
 
                 x += sprite->width() * sc - sc;
             }
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             continue;
         }
     } //end of while

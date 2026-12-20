@@ -32,6 +32,7 @@
 #include <sstream>
 #include <algorithm>
 #include <charconv>
+#include <memory>
 
 #include "CRC.h"
 
@@ -170,11 +171,13 @@ static bool getResourcePath(fs::path& resourcePath) {
         File::getIniFullPath(iniFolder, iniPath);
 
         if (!fs::exists(iniPath)) {
-            FSERR(Log::k_FLG_IO, "File", "getFreesyndConf", ("Cannot find configuration file %s.", iniPath.string().c_str()));
+            FSERR( Log::k_FLG_IO, "File", "getFreesyndConf",
+                   ("Cannot find configuration file %s.", Log::pathText( iniPath ).c_str( )) );
             return false;
         } else {
-            FSINFO(Log::k_FLG_IO, "File", "getFreesyndConf", ("Reading configuration from file %s.", iniPath.string().c_str()));
-            std::ifstream in( iniPath.string().c_str() );
+            FSINFO( Log::k_FLG_IO, "File", "getFreesyndConf",
+                    ("Reading configuration from file %s.", Log::pathText( iniPath ).c_str( )) );
+            std::ifstream in( iniPath.c_str() );
 
             if( !in ) {
                 return false;
@@ -194,7 +197,7 @@ static bool getResourcePath(fs::path& resourcePath) {
     void File::getIniFullPath(const std::string& iniFolder, fs::path& iniFullPath) {
         if (iniFolder.size() == 0) {
     #ifdef _WIN32
-        // Under windows config file is in the same directory as freesynd.exe
+            // Under windows config file is in the same directory as opensynd.exe
         iniFullPath.assign(exeFolder());
         // Since we're defaulting to the exe's folder, no need to try to create a directory.
     #else
@@ -234,7 +237,8 @@ static bool getResourcePath(fs::path& resourcePath) {
         userConfFolderPath_ /= ".freesynd";
 
         if (!fs::exists(userConfFolderPath_)) {
-            LOG(Log::k_FLG_IO, "File", "getOrCreateUserConfFolder", ("Creating user config folder %s", userConfFolderPath_.string().c_str()));
+            LOG( Log::k_FLG_IO, "File", "getOrCreateUserConfFolder",
+                 ("Creating user config folder %s", Log::pathText( userConfFolderPath_ ).c_str( )) );
             if (!fs::create_directories(userConfFolderPath_)) {
                 FSERR(Log::k_FLG_GFX, "File", "getOrCreateUserConfFolder", ("Could not create user conf folder."));
                 return false;
@@ -268,12 +272,14 @@ static bool getResourcePath(fs::path& resourcePath) {
         if (uppercase) {
             std::transform(second_part.begin(), second_part.end(), second_part.begin(),
                         [](unsigned char c){
-                            return (std::toupper(c)); }
+                                return static_cast<char>( std::toupper( c ) );
+                            }
                     );
         } else {
             std::transform(second_part.begin(), second_part.end(), second_part.begin(),
                         [](unsigned char c){
-                            return (std::tolower(c)); }
+                                return static_cast<char>( std::tolower( c ) );
+                            }
                     );
         }
 
@@ -300,21 +306,24 @@ static bool getResourcePath(fs::path& resourcePath) {
         path.assign((savePath_ / filename.str()).string());
     }
 
-    /*!
-    * \return NULL if file cannot be read.
-    */
-bool File::replaceFile(const std::string& temporary, const std::string& destination) {
+    // Replace the destination with the completed file.
+    bool File::replaceFile( const std::string& temporary, const std::string& destination )
+    {
 #ifdef _WIN32
-        return MoveFileExW(fs::path(temporary).c_str(), fs::path(destination).c_str(),
-                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        return MoveFileExW( fs::path( temporary ).c_str( ), fs::path( destination ).c_str( ),
+                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) != 0;
 #else
         std::error_code error;
-        fs::rename(temporary, destination, error);
+        fs::rename( temporary, destination, error );
         return !error;
 #endif
     }
 
+    /*!
+    * \return NULL if file cannot be read.
+    */
     uint8 *File::loadOriginalFileToMem(const std::string& filename, size_t &filesize) {
+        FSASSET( Log::k_FLG_IO, "File", "loadOriginalFileToMem", ("Loading %s", filename.c_str( )) )
         // try lowercase, then uppercase.
         FILE *fp = fopen(getOriginalDataFullPath(filename, false).c_str(), "rb");
         if (!fp) fp = fopen(getOriginalDataFullPath(filename, true).c_str(), "rb");
@@ -328,10 +337,12 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
                 mem[filesize] = '\0';
                 fseek(fp, 0, SEEK_SET);
                 size_t  n = fread(mem, 1, filesize, fp);
-                if (n == 0) {
+                if ( n != filesize || filesize == 0 )
+                {
                     Error::setError(Log::k_FLG_IO, "File", "loadFileToMem", "File '{}' in path {} is empty", filename, dataPath_.string());
                     delete[] mem;
                     mem = NULL;
+                    filesize = 0;
                 }
                 fclose(fp);
                 return mem;
@@ -360,7 +371,10 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
     * Adds a trailing slash if needed to the given string
     */
     void File::addMissingSlash(std::string& str) {
-        if (str[str.length() - 1] != '/') str.push_back('/');
+        if ( !str.empty( ) && str.back( ) != '/' )
+        {
+            str.push_back( '/' );
+        }
     }
 
     void File::setOriginalDataFolder(const std::string& path) {
@@ -375,7 +389,8 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
         dataPath_ = ourDataPath_;
     #endif
         }
-        LOG(Log::k_FLG_IO, "File", "setOriginalDataPath", ("set data path to %s", dataPath_.string().c_str()));
+        LOG( Log::k_FLG_IO, "File", "setOriginalDataPath",
+             ("set data path to %s", Log::pathText( dataPath_ ).c_str( )) );
     }
 
 
@@ -401,7 +416,8 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
         ourDataPath_ = FS_DATA_DIR;
     #endif
         }
-        LOG(Log::k_FLG_IO, "File", "setOurDataPath", ("set our data path to %s", ourDataPath_.string().c_str()));
+        LOG( Log::k_FLG_IO, "File", "setOurDataPath",
+             ("set our data path to %s", Log::pathText( ourDataPath_ ).c_str( )) );
     }
 
     void File::upsertSaveDataFolder(const std::string& path) {
@@ -417,41 +433,35 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
     }
 
     uint8 *File::loadOriginalFile(const std::string& filename, size_t &filesize) {
-        uint8 *data = loadOriginalFileToMem(filename, filesize);
-        if (data) {
-            if (rnc::isRncCompressed(data)) {    //File is RNC compressed
-                rnc::RncRetCode result = rnc::unpackedLength(data, filesize );
-
-                if (result != 0) {
-                    Error::setError(Log::k_FLG_IO, "File", "loadFile", "Error reading length for file {} : {}", filename, rnc::errorString(result));
-                    filesize = 0;
-                } else if (filesize == 0) {
-                    Error::setError(Log::k_FLG_IO, "File", "loadFile", "Read length is zero for file '{}'", filename);
-                }
-
-                uint8_t *buffer = new uint8[filesize + 1];
-                buffer[filesize] = '\0';
-                size_t realSize = 0;
-
-                result = rnc::unpack(data, buffer, realSize);
-                delete[] data;
-
-                if (result < 0) {
-                    Error::setError(Log::k_FLG_IO, "File", "loadFile", "Error loading file '{}': {}", filename, rnc::errorString(result));
-                    filesize = 0;
-                    delete[] buffer;
-                }
-
-                if (realSize != filesize) {
-                    Error::setError(Log::k_FLG_IO, "File", "loadFile", "Uncompressed size mismatch for file '{}'", filename);
-                    filesize = 0;
-                    delete[] buffer;
-                }
-
-                return buffer;
-            }
+        std::unique_ptr<uint8_t[]> data( loadOriginalFileToMem( filename, filesize ) );
+        if ( !data || filesize < 4 || !rnc::isRncCompressed( data.get( ) ) )
+        {
+            return data.release( );
         }
-        return data;
+        const size_t inputSize = filesize;
+        filesize = 0;
+        if ( inputSize < 18 )
+        {
+            return nullptr;
+        }
+        const size_t outputSize = READ_BE_UINT32( data.get( ) + 4 );
+        const size_t packedSize = READ_BE_UINT32( data.get( ) + 8 );
+        // Bound resource allocation as well as all decoder accesses.
+        if ( !outputSize || outputSize > 64 * 1024 * 1024 || packedSize < 2 || packedSize > inputSize - 18 )
+        {
+            return nullptr;
+        }
+        auto output = std::make_unique<uint8_t[]>( outputSize + 1 );
+        size_t actualSize = 0;
+        const auto result = rnc::unpack( data.get( ), inputSize, output.get( ), outputSize, actualSize );
+        if ( result != rnc::kOk || actualSize != outputSize )
+        {
+            Error::setError( Log::k_FLG_IO, "File", "loadOriginalFile", "Cannot decompress '{}': {}",
+                             filename, rnc::errorString( result ) );
+            return nullptr;
+        }
+        filesize = outputSize;
+        return output.release( );
     }
 
     /** \brief
@@ -464,11 +474,12 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
     void File::addSaveFilenameAtIndex(const fs::path& filename, std::vector<std::string> &files) {
 
         if (filename.extension().compare(".fsg") == 0) {
-            const std::string stem = filename.stem().string();
+            const std::string stem = filename.stem( ).string( );
             size_t index = 0;
-            const auto parsed = std::from_chars(stem.data(), stem.data() + stem.size(), index);
-            if (parsed.ec == std::errc{} && parsed.ptr == stem.data() + stem.size()
-                && index < 10 && index < files.size()) {
+            const auto parsed = std::from_chars( stem.data( ), stem.data( ) + stem.size( ), index );
+            if ( parsed.ec == std::errc{ } && parsed.ptr == stem.data( ) + stem.size( ) && index < 10 &&
+                 index < files.size( ) )
+            {
                 fs_utl::PortableFile infile;
                 infile.open_to_read(filename.string().c_str());
 
@@ -479,9 +490,13 @@ bool File::replaceFile(const std::string& temporary, const std::string& destinat
                     unsigned char vMin = infile.read8();
                     fs_utl::FormatVersion v(vMaj, vMin);
                     // Read slot name
-                    if (vMaj == 1 && vMin <= 4) {
-                        const std::string name = infile.read_string(vMin == 0 ? 25 : 31, true);
-                        if (infile) files[index] = name;
+                    if ( vMaj == 1 && vMin <= 4 )
+                    {
+                        const std::string name = infile.read_string( vMin == 0 ? 25 : 31, true );
+                        if ( infile )
+                        {
+                            files[index] = name;
+                        }
                     }
                 }
             }

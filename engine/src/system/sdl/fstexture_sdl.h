@@ -23,6 +23,7 @@
 
 #include <SDL.h>
 #include <vector>
+#include "cpumap.h"
 
 #include "fs-engine/gfx/fstexture.h"
 #include <vector>
@@ -73,6 +74,10 @@ public:
 
 private:
 
+    // Return the CPU-side texture used for pixel sampling.
+    SDL_Texture* cpuTexture( );
+    SDL_Texture* cpuTexture_ = nullptr;
+    std::weak_ptr<CpuMapFrame> cpuOwner_;
 
     // Draw the texture with foreground cutouts applied.
     bool renderForeground( Point2D src, Point2D dst, int width, int height, int ratio, bool flipped );

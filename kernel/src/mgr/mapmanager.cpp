@@ -36,8 +36,10 @@ MapManager::MapManager(fs_eng::TileManager *pTileManager) : pTileManager_(pTileM
 
 MapManager::~MapManager()
 {
-    for (unsigned int i = 0; i < maps_.size(); i++)
-        delete maps_[i];
+    for ( const auto& entry : maps_ )
+    {
+        delete entry.second;
+    }
 }
 
 /*!
@@ -66,7 +68,13 @@ Map * MapManager::loadMap(uint16_t i_mapNum)
     }
 
     maps_[i_mapNum] = new Map(pTileManager_, i_mapNum);
-    maps_[i_mapNum]->loadMap(mapData);
+    if ( !maps_[i_mapNum]->loadMap( mapData, size ) )
+    {
+        delete[] mapData;
+        delete maps_[i_mapNum];
+        maps_.erase( i_mapNum );
+        return nullptr;
+    }
     // patch for "YUKON" map
     if (i_mapNum == 0x27) {
         maps_[i_mapNum]->patchMap(60, 63, 1, 0x27);

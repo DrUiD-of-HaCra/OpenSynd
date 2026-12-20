@@ -23,6 +23,7 @@
 set(HEADER_LIST
     "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/common.h"
     "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/log/log.h"
+    "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/debug/debug.h"
     "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/dernc.h"
     "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/file.h"
     "${PROJECT_SOURCE_DIR}/utils/include/fs-utils/io/configfile.h"
@@ -35,6 +36,7 @@ set(HEADER_LIST
 
 set(SOURCE_LIST
     "${PROJECT_SOURCE_DIR}/utils/src/log.cpp"
+    "${PROJECT_SOURCE_DIR}/utils/src/debug.cpp"
     "${PROJECT_SOURCE_DIR}/utils/src/file.cpp"
     "${PROJECT_SOURCE_DIR}/utils/src/configfile.cpp"
     "${PROJECT_SOURCE_DIR}/utils/src/portablefile.cpp"
@@ -47,6 +49,13 @@ add_library(fs_utils ${SOURCE_LIST} ${HEADER_LIST})
 add_library(Freesynd::Utils ALIAS fs_utils)
 
 find_package(CRCpp REQUIRED)
+find_package( Threads REQUIRED )
+target_link_libraries( fs_utils PRIVATE Threads::Threads )
+target_compile_definitions( fs_utils PRIVATE FS_DEBUG_LOG_DIR="user/logs" )
+target_compile_definitions(
+    fs_utils
+    PRIVATE FS_DEBUG_CONSOLE_DIR="user/console"
+)
 
 target_link_libraries (fs_utils PRIVATE freesynd_warnings crcpp::crcpp)
 

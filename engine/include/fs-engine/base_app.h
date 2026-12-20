@@ -32,6 +32,7 @@
 
 #include "fs-utils/log/log.h"
 #include "fs-engine/appcontext.h"
+#include "fs-engine/frame_limiter.h"
 #include "fs-engine/gfx/animationmanager.h"
 #include "fs-engine/system/system.h"
 #include "fs-engine/sound/soundmanager.h"
@@ -123,6 +124,7 @@ protected:
 
 private:
     bool running_;
+    FrameLimiter frameLimiter_;
     AnimationManager animationManager_;
     SoundManager soundManager_;
     MusicManager music_;

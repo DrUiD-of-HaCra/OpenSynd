@@ -110,14 +110,16 @@ bool Research::decrFunding() {
     if (coeffInd_ >= 0) {
         coeffInd_--;
         updateProjection();
-        currFunding_ = getCurrFunding(); // -1 means disabled, not a table index
+        currFunding_ = getCurrFunding( ); // -1 means disabled, not a table index
         return true;
     }
 
     return false;
 }
 
-int Research::updateProgression(short hourElapsed, int budget) {
+// Advance research by the elapsed campaign time.
+int Research::updateProgression( int hourElapsed, int budget )
+{
     int cost = 0;
     if(coeffInd_ != -1 && status_==STARTED) {
 
@@ -141,11 +143,11 @@ int Research::updateProgression(short hourElapsed, int budget) {
             // Nb of hour elapsed overcome the projectedHour
             // so research is finished
             newPt.percentage = 100.0f;
-            newPt.hours = projectedHour_;
+            newPt.hours = fs_utl::checkedNarrow<short>( projectedHour_ );
             status_ = FINISHED;
             cost = (projectedHour_ - lastPt.hours) * fundPerHour;
         } else {
-            newPt.hours = lastPt.hours + hourElapsed;
+            newPt.hours = fs_utl::checkedNarrow<short>( lastPt.hours + hourElapsed );
             newPt.percentage = g_CoeffsProg[coeffInd_] * (newPt.hours - lastPt.hours) + lastPt.percentage;
             cost = hourElapsed * fundPerHour;
         }
@@ -220,7 +222,7 @@ bool Research::saveToFile(fs_utl::PortableFile &file) {
     file.write16(coeffInd_);
 
     // Progression points
-    file.write32(progressList_.size());
+    file.write32( fs_utl::checkedNarrow<uint32_t>( progressList_.size( ) ) );
 
     for (std::list < ProgressPoint >::iterator it = progressList_.begin();
             it != progressList_.end(); it++) {
@@ -233,7 +235,10 @@ bool Research::saveToFile(fs_utl::PortableFile &file) {
     return true;
 }
 
-bool Research::loadFromFile(fs_utl::PortableFile &infile, EResType type, const fs_utl::FormatVersion& v) {
+// Restore the saved research state.
+bool Research::loadFromFile( fs_utl::PortableFile& infile, [[maybe_unused]] EResType type,
+                             [[maybe_unused]] const fs_utl::FormatVersion& v )
+{
     // id
     id_ = infile.read32();
 

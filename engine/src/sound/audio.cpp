@@ -39,6 +39,37 @@ DefaultAudio::DefaultAudio() {}
 
 DefaultAudio::~DefaultAudio() {}
 
+// Handle a sound stop request in the silent backend.
+void DefaultAudio::stopSound( int )
+{
+}
+
+// Accept an audio file when using the silent backend.
+bool DefaultAudio::openFile( std::string )
+{
+    return true;
+}
+
+// Handle a play request in the silent backend.
+void DefaultAudio::playMusic( int, bool )
+{
+}
+
+// Handle a stop request in the silent backend.
+void DefaultAudio::stopMusic( )
+{
+}
+
+// Handle a pause request in the silent backend.
+void DefaultAudio::pauseMusic( )
+{
+}
+
+// Handle a resume request in the silent backend.
+void DefaultAudio::resumeMusic( )
+{
+}
+
 bool DefaultAudio::init([[maybe_unused]] EFrequency freq, [[maybe_unused]] EFormat fmt, [[maybe_unused]] EChannel chan, [[maybe_unused]] int chunksize) {
 
     LOG(Log::k_FLG_SND, "Audio", "init", ("Initializing Dummy sound system..."));

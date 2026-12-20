@@ -473,10 +473,10 @@ bool GameSession::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::Forma
     // Read money
     money_ = infile.read32();
     // Read time
-    const auto year = infile.read32();
-    const auto day = infile.read32();
-    const auto hour = infile.read32();
-    currentTime_.setTime(year, day, hour);
+    const auto year = infile.read32( );
+    const auto day = infile.read32( );
+    const auto hour = infile.read32( );
+    currentTime_.setTime( year, day, hour );
 
     // Missions
     for (int i=0; i<GameSession::NB_MISSION; i++) {

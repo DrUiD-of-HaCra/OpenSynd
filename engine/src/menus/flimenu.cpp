@@ -208,7 +208,7 @@ void FliMenu::handleRender()
 /*!
  * Ends the animation.
  */
-bool FliMenu::handleMouseDown(Point2D point, int button)
+bool FliMenu::handleMouseDown( [[maybe_unused]] Point2D point, [[maybe_unused]] int button )
 {
     if (fliIndex_ > 0) {
         FliDesc desc = fliList_.at(fliIndex_ - 1);

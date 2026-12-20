@@ -29,63 +29,15 @@
 
 #include "fs-utils/io/file.h"
 #include "fs-utils/log/log.h"
+#include "fs-utils/debug/debug.h"
 #include "fs-engine/system/system.h"
 
 namespace fs_eng {
 
+// Return the starting flight and trail settings for the weapon.
 AppContext::BulletProfile AppContext::defaultBulletProfile( int weaponType )
 {
-    return weaponType == 6 ? BulletProfile{ 90, 200, 100 } : BulletProfile{ };
-}
-
-const AppContext::BulletProfile& AppContext::bulletProfile( int weaponType ) const
-{
-    const auto found = std::find( kBulletWeaponTypes.begin( ), kBulletWeaponTypes.end( ), weaponType );
-    if ( found == kBulletWeaponTypes.end( ) )
-    {
-        throw std::invalid_argument( "Weapon has no bullet profile" );
-    }
-    return bulletProfiles_[static_cast<size_t>( found - kBulletWeaponTypes.begin( ) )];
-}
-
-void AppContext::setBulletProfile( int weaponType, BulletProfile profile )
-{
-    const auto found = std::find( kBulletWeaponTypes.begin( ), kBulletWeaponTypes.end( ), weaponType );
-    if ( found == kBulletWeaponTypes.end( ) )
-    {
-        throw std::invalid_argument( "Weapon has no bullet profile" );
-    }
-    profile.speed = std::clamp( profile.speed, 1, 240 );
-    profile.length = std::clamp( profile.length, 0, 400 );
-    profile.intensity = std::clamp( profile.intensity, 0, 100 );
-    bulletProfiles_[static_cast<size_t>( found - kBulletWeaponTypes.begin( ) )] = profile;
-}
-
-// Persist one combat option after a successful profile write.
-void AppContext::updateCombatOption( CombatOption option, bool enabled )
-{
-    static constexpr const char* keys[]{ "experimental_ipa", "experimental_chest", "friendly_fire",
-                                        "flying_bullets", "aim_cursor", "cooldown_ring", "weather", "foreground_cutout" };
-    const auto index = static_cast<size_t>( option );
-    if ( index >= combatOptions_.size( ) )
-    {
-        throw std::invalid_argument( "Unknown combat setting" );
-    }
-    std::filesystem::path path;
-    fs_utl::File::getUserConfFullPath( path );
-    ConfigFile conf( path.string( ) );
-    conf.add( keys[index], enabled );
-    if ( !updateUserConf( conf, path ) )
-    {
-        throw std::runtime_error( "Cannot save combat setting" );
-    }
-    combatOptions_[index] = enabled;
-}
-
-// Clamp the NPC escape speed to the supported percentage range.
-void AppContext::setNpcFleeSpeed( int percent )
-{
-    npcFleeSpeed_ = std::clamp( percent, 100, 500 );
+    return weaponType == 6 ? BulletProfile{ 90, 200, 100, 120 } : BulletProfile{ };
 }
 
 AppContext::AppContext() {
@@ -169,7 +121,9 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
 
     if (confExist) {
         // Load file
-        FSINFO(Log::k_FLG_IO, "AppContext", "readOrCreateUserConf", ("Reading user configuration from existing file: %s", userConfFullpath.string().c_str()));
+        FSINFO( Log::k_FLG_IO, "AppContext", "readOrCreateUserConf",
+                ("Reading user configuration from existing file: %s",
+                  Log::pathText( userConfFullpath ).c_str( )) );
         std::ifstream in( userConfFullpath );
 
         if( !in ) {
@@ -180,35 +134,44 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
     }
 
     fullscreen_ = userConf.read("fullscreen", false);
-    windowScale_ = std::clamp(userConf.read("window_scale", 1), 1, 8);
-    freeScaling_ = userConf.read("free_scaling", false);
-    windowWidth_ = std::clamp(userConf.read("window_width", kScreenWidth), kScreenWidth, 16384);
-    windowHeight_ = std::clamp(userConf.read("window_height", kScreenHeight), kScreenHeight, 16384);
+    windowScale_ = std::clamp( userConf.read( "window_scale", 1 ), 1, 8 );
+    freeScaling_ = userConf.read( "free_scaling", false );
+    windowWidth_ = std::clamp( userConf.read( "window_width", kScreenWidth ), kScreenWidth, 16384 );
+    windowHeight_ = std::clamp( userConf.read( "window_height", kScreenHeight ), kScreenHeight, 16384 );
     playIntro_ = userConf.read("play_intro", true);
     test_files_ = userConf.read("test_data", true);
     soundVolume_ = std::clamp( userConf.read( "sound_volume", 100 ), 0, 128 );
     musicVolume_ = std::clamp( userConf.read( "music_volume", 100 ), 0, 128 );
-    setExperimentalIPA( userConf.read( "experimental_ipa", true ) );
-    setExperimentalChest( userConf.read( "experimental_chest", true ) );
-    setFriendlyFire( userConf.read( "friendly_fire", false ) );
-    combatOptions_[6] = userConf.read( "weather", true );
-    combatOptions_[7] = userConf.read( "foreground_cutout", true );
-    setFlyingBullets( userConf.read( "flying_bullets", true ) );
-    setAimCursor( userConf.read( "aim_cursor", true ) );
-    setCooldownRing( userConf.read( "cooldown_ring", true ) );
-    for ( size_t i = 0; i < bulletProfiles_.size( ); ++i )
-    {
-        const auto defaults = defaultBulletProfile( kBulletWeaponTypes[i] );
-        const auto prefix = std::format( "bullet.{}.", kBulletWeaponNames[i] );
-        setBulletProfile( kBulletWeaponTypes[i], {userConf.read<int>( prefix + "speed", defaults.speed ),
-                          userConf.read<int>( prefix + "length", defaults.length ),
-                          userConf.read<int>( prefix + "intensity", defaults.intensity )} );
-    }
+    cameraSpeed_ = std::clamp( userConf.read( "camera_speed", 480 ), 60, 1200 );
+    experimentalIPA_ = userConf.read( "experimental_ipa", true );
+    experimentalChest_ = userConf.read( "experimental_chest", true );
+    friendlyFire_ = userConf.read( "friendly_fire", false );
+    weatherEnabled_ = userConf.read( "weather", true );
+    aimCursor_ = userConf.read( "aim_cursor", true );
+    cooldownRing_ = userConf.read( "cooldown_ring", true );
+    fs_utl::DebugConsole::instance( ).environment.weatherEffects = weatherEnabled_;
+    rtsSelection_ = userConf.read( "rts_selection", true );
+    foregroundCutout_ = userConf.read( "foreground_cutout", true );
+    squadFormation_ = userConf.read( "squad_formation", true );
+    agentObservation_ = userConf.read( "agent_observation", true );
     civilianStress_ = userConf.read( "civilian_stress", true );
     setNpcFleeSpeed( userConf.read( "npc_flee_speed", 250 ) );
     criminalSurvival_ = userConf.read( "criminal_survival", true );
     corpseReactions_ = userConf.read( "corpse_reactions", true );
     agentLoot_ = userConf.read( "agent_loot", true );
+    flyingBullets_ = userConf.read( "flying_bullets", true );
+    for ( size_t i = 0; i < kBulletWeaponTypes.size( ); ++i )
+    {
+        const auto prefix = std::format( "bullet.{}.", kBulletWeaponNames[i] );
+        const auto defaults = defaultBulletProfile( kBulletWeaponTypes[i] );
+        setBulletProfile( kBulletWeaponTypes[i],
+                          { userConf.read<int>( prefix + "speed", defaults.speed ),
+                            userConf.read<int>( prefix + "length", defaults.length ),
+                            userConf.read<int>( prefix + "intensity", defaults.intensity ),
+                            userConf.read<int>( prefix + "fade_ms", defaults.fadeMs ) } );
+    }
+    movementSmoothing_ = userConf.read( "movement_smoothing", true );
+    softPedCollision_ = userConf.read( "soft_ped_collision", true );
     const int languageID = userConf.read("language", 0);
     std::string defaultDir;
     fs_utl::File::getDefaultSaveFolder(defaultDir);
@@ -217,17 +180,39 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
 
     if (!confExist) {
         // Save first ini file with default parameters
-        FSINFO(Log::k_FLG_IO, "AppContext", "readConfiguration", ("Initializing user configuration file in %s\n", userConfFullpath.string().c_str()));
+        FSINFO(
+            Log::k_FLG_IO, "AppContext", "readConfiguration",
+            ("Initializing user configuration file in %s\n", Log::pathText( userConfFullpath ).c_str( )) );
         userConf.add("fullscreen", fullscreen_);
-        userConf.add("window_scale", windowScale_);
-        userConf.add("free_scaling", freeScaling_);
-        userConf.add("window_width", windowWidth_);
-        userConf.add("window_height", windowHeight_);
+        userConf.add( "window_scale", windowScale_ );
+        userConf.add( "free_scaling", freeScaling_ );
+        userConf.add( "window_width", windowWidth_ );
+        userConf.add( "window_height", windowHeight_ );
         userConf.add("play_intro", playIntro_);
         userConf.add("test_data", test_files_);
         userConf.add("language", languageID);
         userConf.add("save_data_dir", saveDataDir);
         userConf.add("sound_volume", soundVolume_);
+        userConf.add( "camera_speed", cameraSpeed_ );
+        userConf.add( "experimental_ipa", experimentalIPA_ );
+        userConf.add( "experimental_chest", experimentalChest_ );
+        userConf.add( "friendly_fire", friendlyFire_ );
+        userConf.add( "aim_cursor", aimCursor_ );
+        userConf.add( "cooldown_ring", cooldownRing_ );
+        userConf.add( "weather", weatherEnabled_ );
+        userConf.add( "rts_selection", rtsSelection_ );
+        userConf.add( "foreground_cutout", foregroundCutout_ );
+        userConf.add( "squad_formation", squadFormation_ );
+        userConf.add( "agent_observation", agentObservation_ );
+        userConf.add( "civilian_stress", civilianStress_ );
+        userConf.add( "npc_flee_speed", npcFleeSpeed_ );
+        userConf.add( "criminal_survival", criminalSurvival_ );
+        userConf.add( "corpse_reactions", corpseReactions_ );
+        userConf.add( "agent_loot", agentLoot_ );
+        userConf.add( "flying_bullets", flyingBullets_ );
+        addBulletProfiles( userConf );
+        userConf.add( "movement_smoothing", movementSmoothing_ );
+        userConf.add( "soft_ped_collision", softPedCollision_ );
 
         if (!updateUserConf(userConf, userConfFullpath)) {
             throw InitializationFailedException(std::format("Failed to update user configuration in folder: {}", userConfFullpath.string()));
@@ -237,39 +222,155 @@ void AppContext::readOrCreateUserConf(const std::string& userConfFolder) {
     readLanguage(languageID);
 }
 
-// Replace preferences only after the complete file has been written successfully.
-bool AppContext::updateUserConf( const ConfigFile& userConf, const std::filesystem::path userConfPath )
-{
+bool AppContext::updateUserConf(const ConfigFile& userConf, const std::filesystem::path userConfPath) {
     const auto temporary = userConfPath.string( ) + ".tmp";
-    try
-    {
+    try {
         std::ofstream file( temporary, std::ios::out | std::ios::trunc );
-        if ( !file )
-        {
-            return false;
-        }
-        file << userConf;
-        file.close( );
-        if ( !file )
-        {
+        if (file) {
+            file << userConf;
+            file.close();
+            if ( !file )
+            {
+                std::error_code error;
+                std::filesystem::remove( temporary, error );
+                return false;
+            }
+        } else {
+            FSERR( Log::k_FLG_IO, "AppContext", "readConfiguration",
+                   ("Cannot write new configuration to file %s", Log::pathText( userConfPath ).c_str( )) )
             return false;
         }
         return fs_utl::File::replaceFile( temporary, userConfPath.string( ) );
-    }
-    catch ( ... )
-    {
+    } catch (...) {
+        FSERR(Log::k_FLG_IO, "AppContext", "readConfiguration", ("Error while writing configuration to file"))
         return false;
     }
 }
 
-/*!
- * Loads the right language file based on the given language id.
- * If id is 0, then look in the CTYPE category of the system Locale,
- * to find the language. By default, the language is English.
- * @param languageId const int
- * @throw InitializationFailedException if any problem during reading language file
- *
- */
+// Look up flight and trail settings for this weapon type.
+const AppContext::BulletProfile& AppContext::bulletProfile( int weaponType ) const
+{
+    const auto found = std::find( kBulletWeaponTypes.begin( ), kBulletWeaponTypes.end( ), weaponType );
+    if ( found == kBulletWeaponTypes.end( ) )
+    {
+        throw std::invalid_argument( "Weapon has no bullet profile" );
+    }
+    return bulletProfiles_[static_cast<size_t>( found - kBulletWeaponTypes.begin( ) )];
+}
+
+// Update the flight and trail settings for this weapon type.
+void AppContext::setBulletProfile( int weaponType, BulletProfile profile )
+{
+    const auto found = std::find( kBulletWeaponTypes.begin( ), kBulletWeaponTypes.end( ), weaponType );
+    if ( found == kBulletWeaponTypes.end( ) )
+    {
+        throw std::invalid_argument( "Weapon has no bullet profile" );
+    }
+    profile.speed = std::clamp( profile.speed, 1, 240 );
+    profile.length = std::clamp( profile.length, 0, 400 );
+    profile.intensity = std::clamp( profile.intensity, 0, 100 );
+    profile.fadeMs = std::clamp( profile.fadeMs, 0, 2000 );
+    bulletProfiles_[static_cast<size_t>( found - kBulletWeaponTypes.begin( ) )] = profile;
+}
+
+// Add the weapon-specific settings to the supplied configuration.
+void AppContext::addBulletProfiles( ConfigFile& conf ) const
+{
+    for ( size_t i = 0; i < bulletProfiles_.size( ); ++i )
+    {
+        const auto prefix = std::format( "bullet.{}.", kBulletWeaponNames[i] );
+        conf.add( prefix + "speed", bulletProfiles_[i].speed );
+        conf.add( prefix + "length", bulletProfiles_[i].length );
+        conf.add( prefix + "intensity", bulletProfiles_[i].intensity );
+        conf.add( prefix + "fade_ms", bulletProfiles_[i].fadeMs );
+    }
+}
+
+// Persist projectile settings to the user configuration.
+void AppContext::saveBulletProfiles( )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "flying_bullets", flyingBullets_ );
+    addBulletProfiles( conf );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save bullet profiles" );
+    }
+}
+
+namespace
+{
+struct BulletParameter
+{
+    const char* name;
+    int AppContext::BulletProfile::* member;
+    int minimum;
+    int maximum;
+    const char* help;
+};
+constexpr BulletParameter bulletParameters[]{
+    { "speed", &AppContext::BulletProfile::speed, 1, 240, "Bullet speed in tiles/s, 1..240 (new shots)" },
+    { "length", &AppContext::BulletProfile::length, 0, 400,
+      "Trace length in percent of a tile, 0..400 (new shots)" },
+    { "intensity", &AppContext::BulletProfile::intensity, 0, 100,
+      "Trace brightness and moving-light power percent, 0..100 (new shots)" },
+    { "fade_ms", &AppContext::BulletProfile::fadeMs, 0, 2000,
+      "Light fade after contact in simulation ms, 0..2000 (new shots)" } };
+}
+
+// Register the projectile tuning commands.
+void AppContext::registerBulletConsole( )
+{
+    auto& console = fs_utl::DebugConsole::instance( );
+    for ( size_t i = 0; i < kBulletWeaponTypes.size( ); ++i )
+    {
+        const int weaponType = kBulletWeaponTypes[i];
+        for ( const auto parameter : bulletParameters )
+        {
+            console.registerVariable(
+                std::format( "gameplay.bullets.{}.{}", kBulletWeaponNames[i], parameter.name ),
+                parameter.help,
+                [this, weaponType, parameter]
+                {
+                    return std::to_string( bulletProfile( weaponType ).*parameter.member );
+                },
+                [this, weaponType, parameter]( const std::string& value )
+                {
+                    auto profile = bulletProfile( weaponType );
+                    profile.*parameter.member =
+                        fs_utl::DebugInteger( value, parameter.minimum, parameter.maximum );
+                    setBulletProfile( weaponType, profile );
+                } );
+        }
+    }
+    console.registerCommand( "gameplay.bullets.save", "Save bullet profiles and flying_bullets to user.conf",
+                             [this]( const fs_utl::DebugConsole::Arguments& args )
+                             {
+                                 if ( !args.empty( ) )
+                                 {
+                                     throw std::invalid_argument( "Usage: gameplay.bullets.save" );
+                                 }
+                                 saveBulletProfiles( );
+                                 return std::string( "Bullet profiles saved to user.conf" );
+                             } );
+}
+
+// Remove the projectile tuning commands.
+void AppContext::unregisterBulletConsole( )
+{
+    auto& console = fs_utl::DebugConsole::instance( );
+    for ( const auto name : kBulletWeaponNames )
+    {
+        for ( const auto parameter : bulletParameters )
+        {
+            console.unregisterVariable( std::format( "gameplay.bullets.{}.{}", name, parameter.name ) );
+        }
+    }
+    console.unregisterCommand( "gameplay.bullets.save" );
+}
+
 // Persist the scaling mode; the renderer applies it on the next launch.
 void AppContext::updateFreeScaling( bool enabled )
 {
@@ -282,6 +383,145 @@ void AppContext::updateFreeScaling( bool enabled )
         throw std::runtime_error( "Cannot save scaling mode" );
     }
     freeScaling_ = enabled;
+}
+
+// Apply the camera speed and save it to the user configuration.
+void AppContext::updateCameraSpeed( int speed )
+{
+    speed = std::clamp( speed, 60, 1200 );
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "camera_speed", speed );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save camera speed" );
+    }
+    cameraSpeed_ = speed;
+}
+
+// Clamp the NPC escape speed to the supported percentage range.
+void AppContext::setNpcFleeSpeed( int percent )
+{
+    npcFleeSpeed_ = std::clamp( percent, 100, 500 );
+}
+
+// Apply and save the setting for experimental IPA rules.
+void AppContext::updateExperimentalIPA( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "experimental_ipa", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save IPA model setting" );
+    }
+    experimentalIPA_ = enabled;
+}
+
+// Apply and save the setting for friendly fire for the squad.
+void AppContext::updateFriendlyFire( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "friendly_fire", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save friendly fire setting" );
+    }
+    friendlyFire_ = enabled;
+}
+
+// Apply and save the setting for the mission aim cursor.
+void AppContext::updateAimCursor( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "aim_cursor", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save aim cursor setting" );
+    }
+    aimCursor_ = enabled;
+}
+
+// Apply and save the setting for the shot cooldown ring.
+void AppContext::updateCooldownRing( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "cooldown_ring", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save cooldown ring setting" );
+    }
+    cooldownRing_ = enabled;
+}
+
+// Apply and save the setting for regional weather.
+void AppContext::updateWeatherEnabled( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "weather", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save weather setting" );
+    }
+    weatherEnabled_ = enabled;
+    fs_utl::DebugConsole::instance( ).environment.weatherEffects = enabled;
+}
+
+// Apply and save the setting for experimental chest implant rules.
+void AppContext::updateExperimentalChest( bool enabled )
+{
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( "experimental_chest", enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save Chest model setting" );
+    }
+    experimentalChest_ = enabled;
+}
+
+/*!
+ * Loads the right language file based on the given language id.
+ * If id is 0, then look in the CTYPE category of the system Locale,
+ * to find the language. By default, the language is English.
+ * @param languageId const int
+ * @throw InitializationFailedException if any problem during reading language file
+ *
+ */
+// Persist one combat option after a successful profile write.
+void AppContext::updateCombatOption( CombatOption option, bool enabled )
+{
+    static constexpr const char* keys[]{ "experimental_ipa", "experimental_chest", "friendly_fire",
+                                        "flying_bullets", "aim_cursor", "cooldown_ring", "weather", "foreground_cutout" };
+    bool* values[]{ &experimentalIPA_, &experimentalChest_, &friendlyFire_, &flyingBullets_,
+                    &aimCursor_, &cooldownRing_, &weatherEnabled_, &foregroundCutout_ };
+    static_assert( std::size( values ) == std::size( keys ) );
+    static_assert( std::size( values ) == static_cast<size_t>( CombatOption::Count ) );
+    const auto index = static_cast<size_t>( option );
+    if ( index >= std::size( values ) )
+    {
+        throw std::invalid_argument( "Unknown combat setting" );
+    }
+    std::filesystem::path path;
+    fs_utl::File::getUserConfFullPath( path );
+    ConfigFile conf( path.string( ) );
+    conf.add( keys[index], enabled );
+    if ( !updateUserConf( conf, path ) )
+    {
+        throw std::runtime_error( "Cannot save combat setting" );
+    }
+    *values[index] = enabled;
 }
 
 // Persist the complete basic settings selection without losing existing options.
@@ -371,7 +611,8 @@ void AppContext::getMessage(const std::string & id, std::string & msg) {
 void AppContext::updateIntroFlag() {
     std::filesystem::path userConfPath;
     fs_utl::File::getUserConfFullPath(userConfPath);
-    LOG(Log::k_FLG_IO, "AppContext", "updateIntroFlag", ("Setting play_intro to false in %s", userConfPath.c_str()))
+    LOG( Log::k_FLG_IO, "AppContext", "updateIntroFlag",
+         ("Setting play_intro to false in %s", Log::pathText( userConfPath ).c_str( )) )
     ConfigFile conf(userConfPath.string());
     conf.add("play_intro", false);
 
@@ -381,7 +622,8 @@ void AppContext::updateIntroFlag() {
 void AppContext::deactivateTestFlag() {
     std::filesystem::path userConfPath;
     fs_utl::File::getUserConfFullPath(userConfPath);
-    LOG(Log::k_FLG_IO, "AppContext", "deactivateTestFlag", ("Setting test_data to false in %s", userConfPath.c_str()))
+    LOG( Log::k_FLG_IO, "AppContext", "deactivateTestFlag",
+         ("Setting test_data to false in %s", Log::pathText( userConfPath ).c_str( )) )
     ConfigFile conf(userConfPath.string());
     conf.add("test_data", false);
 
@@ -398,7 +640,8 @@ void AppContext::updateSoundVolume(int volume) {
     }
     std::filesystem::path userConfPath;
     fs_utl::File::getUserConfFullPath(userConfPath);
-    LOG(Log::k_FLG_IO, "AppContext", "updateSoundVolume", ("Updating sound volume to %d in %s", volume, userConfPath.c_str()))
+    LOG( Log::k_FLG_IO, "AppContext", "updateSoundVolume",
+         ("Updating sound volume to %d in %s", volume, Log::pathText( userConfPath ).c_str( )) )
     ConfigFile conf(userConfPath.string());
     conf.add("sound_volume", volume);
 

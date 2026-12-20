@@ -1,3 +1,4 @@
+#include "fs-utils/misc/simulationrandom.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -37,48 +38,69 @@
 namespace fs_knl {
 
 // Use the resolved contact, never the initial aim point behind a blocker.
-static void notifyProjectileImpact(Mission *mission, const DamageToInflict &damage,
-                                  const WorldPoint &position) {
-    auto *source = dynamic_cast<PedInstance *>(damage.d_owner);
-    if (!source) return;
-    Behaviour::ProjectileImpact impact{source, position};
-    for (size_t i = 0; i < mission->numPeds(); ++i) {
-        auto *ped = mission->ped(i);
-        if (ped != source && ped->isAlive() && !ped->inVehicle() &&
-            !ped->isPlayerTeam() && ped->isCloseTo(position, 512))
-            ped->behaviour().handleBehaviourEvent(Behaviour::kBehvEvtProjectileImpact, &impact);
+static void notifyProjectileImpact( Mission* mission, const DamageToInflict& damage,
+                                    const WorldPoint& position )
+{
+    auto* source = dynamic_cast<PedInstance*>( damage.d_owner );
+    if ( !source )
+    {
+        return;
+    }
+    Behaviour::ProjectileImpact impact{ source, position };
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        auto* ped = mission->ped( i );
+        if ( ped != source && ped->isAlive( ) && !ped->inVehicle( ) && !ped->isPlayerTeam( ) &&
+             ped->isCloseTo( position, 512 ) )
+        {
+            ped->behaviour( ).handleBehaviourEvent( Behaviour::kBehvEvtProjectileImpact, &impact );
+        }
     }
 }
 
-bool DamageToInflict::isFromPlayerTeam() const {
-    if (playerOrigin.has_value()) return *playerOrigin;
-    if (d_owner && d_owner->is(MapObject::kNaturePed)) {
-        return static_cast<PedInstance*>(d_owner)->isPlayerTeam();
+// Check whether the damage originated from the player's side.
+bool DamageToInflict::isFromPlayerTeam( ) const
+{
+    if ( playerOrigin.has_value( ) )
+    {
+        return *playerOrigin;
     }
-    if (d_owner && d_owner->is(MapObject::kNatureWeapon)) {
-        auto* weapon = static_cast<WeaponInstance*>(d_owner);
-        return weapon->owner() ? weapon->owner()->isPlayerTeam() : weapon->playerOrigin();
+    if ( d_owner && d_owner->is( MapObject::kNaturePed ) )
+    {
+        return static_cast<PedInstance*>( d_owner )->isPlayerTeam( );
+    }
+    if ( d_owner && d_owner->is( MapObject::kNatureWeapon ) )
+    {
+        auto* weapon = static_cast<WeaponInstance*>( d_owner );
+        return weapon->owner( ) ? weapon->owner( )->isPlayerTeam( ) : weapon->playerOrigin( );
     }
     return false;
 }
 
 // Pellets of one discharge group simultaneous contacts into one hit reaction.
 // Otherwise a shotgun would queue one full recoil animation per pellet.
-struct BulletContacts {
-    size_t alive = 0, visited = 0, expected = 0;
+struct BulletContacts
+{
+    size_t alive = 0;
+    size_t visited = 0;
+    size_t expected = 0;
     std::map<ShootableMapObject*, DamageToInflict> pending;
     std::set<ShootableMapObject*> counted;
 };
 
 void InstantImpactShot::inflictDamage(Mission *pMission) {
-    resolveImpacts(pMission, false);
+    resolveImpacts( pMission, false );
 }
 
-void InstantImpactShot::launchBullets(Mission *pMission) {
-    resolveImpacts(pMission, true);
+// Create the moving projectiles for this shot.
+void InstantImpactShot::launchBullets( Mission* pMission )
+{
+    resolveImpacts( pMission, true );
 }
 
-void InstantImpactShot::resolveImpacts(Mission *pMission, bool flying) {
+// Apply the resolved contacts for this shot.
+void InstantImpactShot::resolveImpacts( Mission* pMission, bool flying )
+{
     const WorldPoint originLocW = dmg_.originLocW;
     /*printf("Origin loc %d %d %d\n", originLocW.x, originLocW.y, originLocW.z);*/
     // get how much impacts does the weapon generate
@@ -87,13 +109,14 @@ void InstantImpactShot::resolveImpacts(Mission *pMission, bool flying) {
     // If there are many impacts, a target can be hit by several impacts
     // so this map stores number of impacts for a target
     std::map<ShootableMapObject *, int> hitsByObject;
-    auto contacts = flying ? std::make_shared<BulletContacts>() : nullptr;
+    auto contacts = flying ? std::make_shared<BulletContacts>( ) : nullptr;
 
     WorldPoint aimedLocW = dmg_.aimedLocW;
-    if (dmg_.dtype == kDmgTypeBullet && dmg_.d_owner && dmg_.d_owner->is(MapObject::kNaturePed)) {
-        auto* shooter = static_cast<PedInstance*>(dmg_.d_owner);
-        const double angle = shooter->shotSpreadAngle(dmg_.pWeapon->getClass());
-        diffuseImpact(pMission, originLocW, &aimedLocW, angle);
+    if ( dmg_.dtype == kDmgTypeBullet && dmg_.d_owner && dmg_.d_owner->is( MapObject::kNaturePed ) )
+    {
+        auto* shooter = static_cast<PedInstance*>( dmg_.d_owner );
+        const double angle = shooter->shotSpreadAngle( dmg_.pWeapon->getClass( ) );
+        diffuseImpact( pMission, originLocW, &aimedLocW, angle );
     }
 
     for (int i = 0; i < nbImpacts; ++i) {
@@ -101,25 +124,28 @@ void InstantImpactShot::resolveImpacts(Mission *pMission, bool flying) {
 
         if (nbImpacts > 1) {
             // When multiple impacts, they're spread
-            diffuseImpact(pMission, originLocW, &impactPosW, dmg_.pWeapon->getClass()->shotAngle());
+            diffuseImpact( pMission, originLocW, &impactPosW, dmg_.pWeapon->getClass( )->shotAngle( ) );
             /*if (impactPosW.z < originLocW.z) {
                 printf("Impact %d below Z\n", i);
             }
             printf("Impact %d apres diffuse %d %d %d\n", i, impactPosW.x, impactPosW.y, impactPosW.z);*/
         }
 
-        if (flying) {
+        if ( flying )
+        {
             auto bullet = dmg_;
             bullet.aimedLocW = impactPosW;
-            bullet.dvalue = dmg_.pWeapon->getClass()->damagePerShot();
-            pMission->addProjectileShot(std::make_unique<BulletShot>(pMission, bullet, contacts));
+            bullet.dvalue = dmg_.pWeapon->getClass( )->damagePerShot( );
+            pMission->addProjectileShot( std::make_unique<BulletShot>( pMission, bullet, contacts ) );
             continue;
         }
 
         // Verify if shot hit something or was blocked by a tile
         ShootableMapObject *pTargetHit = NULL;
         pMission->checkIfBlockersInShootingLine(
-            originLocW, &pTargetHit, &impactPosW, true, false, dmg_.pWeapon->range(), NULL, dmg_.d_owner, dmg_.isFromPlayerTeam());
+            originLocW, &pTargetHit, &impactPosW, true, false,
+                                                 dmg_.pWeapon->range( ), NULL, dmg_.d_owner,
+                                                 dmg_.isFromPlayerTeam( ) );
         /*printf("Impact %d apres checkIfBlockers %d %d %d\n", i, impactPosW.x, impactPosW.y, impactPosW.z);*/
 
         if (pTargetHit != NULL) {
@@ -127,7 +153,7 @@ void InstantImpactShot::resolveImpacts(Mission *pMission, bool flying) {
         }
         // creates impact sprite
         createImpactAnimation(pMission, pTargetHit, impactPosW);
-        notifyProjectileImpact(pMission, dmg_, impactPosW);
+        notifyProjectileImpact( pMission, dmg_, impactPosW );
     }
 
     // finally distribute damage
@@ -143,11 +169,14 @@ void InstantImpactShot::resolveImpacts(Mission *pMission, bool flying) {
     }
 }
 
-void InstantImpactShot::diffuseImpact(Mission *pMission, const WorldPoint &originLocW, WorldPoint *pImpactPosW, double angle) {
+// Resolve hits across the spread of an instant shot.
+void InstantImpactShot::diffuseImpact( Mission* pMission, const WorldPoint& originLocW,
+                                       WorldPoint* pImpactPosW, double angle )
+{
     if (angle == 0)
         return;
 
-    angle *= (double)(69 + (rand() & 0x1F)) / 100.0;
+    angle *= ( double )(69 + (fs_utl::simulationRandom( ) & 0x1F)) / 100.0;
     int cx = originLocW.x;
     int cy = originLocW.y;
     int cz = originLocW.z;
@@ -169,25 +198,31 @@ void InstantImpactShot::diffuseImpact(Mission *pMission, const WorldPoint &origi
     double angz = acos(dtz/dist_cur);
 
     double set_sign = 1.0;
-    if (rand() % 100 < 50)
+    if ( fs_utl::simulationRandom( ) % 100 < 50 )
+    {
         set_sign = -1.0;
-    double diff_ang = (angle * (double)(rand() % 100) / 200.0) * set_sign;
+    }
+    double diff_ang = (angle * ( double )(fs_utl::simulationRandom( ) % 100) / 200.0) * set_sign;
     angx += diff_ang;
     angle -= fabs(diff_ang);
     int gtx = cx + (int)(cos(angx) * dist_cur);
 
     set_sign = 1.0;
-    if (rand() % 100 < 50)
+    if ( fs_utl::simulationRandom( ) % 100 < 50 )
+    {
         set_sign = -1.0;
-    diff_ang = (angle * (double)(rand() % 100) / 200.0) * set_sign;
+    }
+    diff_ang = (angle * ( double )(fs_utl::simulationRandom( ) % 100) / 200.0) * set_sign;
     angy += diff_ang;
     angle -= fabs(diff_ang);
     int gty = cy + (int)(cos(angy) * dist_cur);
 
     set_sign = 1.0;
-    if (rand() % 100 < 50)
+    if ( fs_utl::simulationRandom( ) % 100 < 50 )
+    {
         set_sign = -1.0;
-    angz += (angle * (double)(rand() % 100) / 200.0) * set_sign;
+    }
+    angz += (angle * ( double )(fs_utl::simulationRandom( ) % 100) / 200.0) * set_sign;
 
     int gtz = cz + (int)(cos(angz) * dist_cur);
 
@@ -288,14 +323,19 @@ void InstantImpactShot::createImpactAnimation(Mission *pMission, ShootableMapObj
  * \param The range for damage
  * \param The value of the damage
  */
-void Explosion::createExplosion(Mission *pMission, ShootableMapObject *pOwner, double range, int dmgValue, std::optional<bool> playerOrigin) {
+void Explosion::createExplosion( Mission* pMission, ShootableMapObject* pOwner, double range, int dmgValue,
+                                 std::optional<bool> playerOrigin )
+{
     WorldPoint location(pOwner->position());
 
-    createExplosion(pMission, pOwner, location, range, dmgValue, playerOrigin);
+    createExplosion( pMission, pOwner, location, range, dmgValue, playerOrigin );
 }
 
-void Explosion::createExplosion(Mission *pMission, ShootableMapObject *pOwner, const WorldPoint &location, double range, int dmgValue, std::optional<bool> playerOrigin) {
-    DamageToInflict dmg{};
+// Apply the explosion at the requested world position.
+void Explosion::createExplosion( Mission* pMission, ShootableMapObject* pOwner, const WorldPoint& location,
+                                 double range, int dmgValue, std::optional<bool> playerOrigin )
+{
+    DamageToInflict dmg{ };
     if (pOwner && pOwner->is(MapObject::kNatureWeapon)) {
         // Explosion is coming from a Bomb or a GaussGun
         dmg.pWeapon = dynamic_cast<WeaponInstance *>(pOwner);
@@ -305,7 +345,7 @@ void Explosion::createExplosion(Mission *pMission, ShootableMapObject *pOwner, c
     }
 
     dmg.d_owner = pOwner;
-    dmg.playerOrigin = playerOrigin.has_value() ? *playerOrigin : dmg.isFromPlayerTeam();
+    dmg.playerOrigin = playerOrigin.has_value( ) ? *playerOrigin : dmg.isFromPlayerTeam( );
     dmg.dtype = kDmgTypeExplosion;
     dmg.range = range;
     dmg.dvalue =  dmgValue;
@@ -337,7 +377,8 @@ void Explosion::inflictDamage(Mission *pMission) {
     if (dmg_.pWeapon && dmg_.pWeapon->isInstanceOf(Weapon::GaussGun)) {
         // We only count explosions from Gaussgun in stats
         // A projectile can arrive after its weapon has been dropped.
-        if (dmg_.pWeapon->owner() && dmg_.pWeapon->owner()->isOurAgent()) {
+        if ( dmg_.pWeapon->owner( ) && dmg_.pWeapon->owner( )->isOurAgent( ) )
+        {
             updateStat = true;
         }
     }
@@ -380,12 +421,14 @@ void Explosion::generateFlameWaves(Mission *pMission, WorldPoint *pOrigin, doubl
     // TODO: exclude flames on water, put these flames to the ground,
     // don't draw in air(, stairs problem?)
     double angle_inc = fs_utl::kPI;
-    const uint8 waves = (int)dmg_rng / 144 + 1;
+    const int waves = static_cast<int>( dmg_rng ) / 144 + 1;
 
     for (uint8 i = 0; i < waves; i++) {
         double base_angle = 0.0;
-        if (rand() % 100 > 74)
+        if ( fs_utl::simulationRandom( ) % 100 > 74 )
+        {
             base_angle += angle_inc;
+        }
 
         for (int j = 0; j < (4 << i); j++) {
             double x = (double)(144 * i) * cos(base_angle);
@@ -399,7 +442,8 @@ void Explosion::generateFlameWaves(Mission *pMission, WorldPoint *pOrigin, doubl
             uint8 block_mask = pMission->checkBlockedByTile(*pOrigin, &flamePosW, true, dmg_rng);
             if (block_mask != 32) {
                 auto sfx = std::make_unique<SFXObject>(pMission->get_map(),
-                                                        rngDmgAnim_, true, 100 * (rand() % 16));
+                                                        rngDmgAnim_, true,
+                                                        100 * (fs_utl::simulationRandom( ) % 16) );
                 sfx->setPosition(flamePosW);
                 pMission->addSfxObject(std::move(sfx));
             }
@@ -422,7 +466,9 @@ void Explosion::getAllShootablesWithinRange(Mission *pMission,
     // Look at all peds alive, in range of explosion and not in a vehicle
     for (size_t i = 0; i < pMission->numPeds(); ++i) {
         PedInstance *p = pMission->ped(i);
-        if (p->isAlive() && p->isCloseTo(originLocW, dmg_.range) && p->inVehicle() == NULL) {
+        if ( p->isAlive( ) && p->isCloseTo( originLocW, static_cast<int32_t>( dmg_.range ) ) &&
+             p->inVehicle( ) == NULL )
+        {
             WorldPoint pedPosW(p->position());
             if (pMission->checkBlockedByTile(originLocW, &pedPosW, false, dmg_.range) == 1) {
                 objInRangeVec.push_back(p);
@@ -432,7 +478,9 @@ void Explosion::getAllShootablesWithinRange(Mission *pMission,
 
     for (size_t i = 0; i < pMission->numStatics(); ++i) {
         Static *st = pMission->statics(i);
-        if (!st->isExcludedFromBlockers() && st->isAlive() && st->isCloseTo(originLocW, dmg_.range)) {
+        if ( !st->isExcludedFromBlockers( ) && st->isAlive( ) &&
+             st->isCloseTo( originLocW, static_cast<int32_t>( dmg_.range ) ) )
+        {
             WorldPoint staticPosW(st->position());
             if (pMission->checkBlockedByTile(originLocW, &staticPosW, false, dmg_.range) == 1) {
                 objInRangeVec.push_back(st);
@@ -443,7 +491,8 @@ void Explosion::getAllShootablesWithinRange(Mission *pMission,
     // look at all vehicles
     for (size_t i = 0; i < pMission->numVehicles(); ++i) {
         ShootableMapObject *v = pMission->vehicle(i);
-        if (v->isAlive() && v->isCloseTo(originLocW, dmg_.range)) {
+        if ( v->isAlive( ) && v->isCloseTo( originLocW, static_cast<int32_t>( dmg_.range ) ) )
+        {
             WorldPoint vehiclePosW(v->position());
             if (pMission->checkBlockedByTile(originLocW, &vehiclePosW, false, dmg_.range) == 1) {
                 objInRangeVec.push_back(v);
@@ -590,7 +639,9 @@ bool ProjectileShot::moveProjectile(uint32_t elapsed, Mission *pMission) {
     // maxr here is set to maximum that projectile can fly from its
     // current position
     uint8 block_mask = pMission->checkIfBlockersInShootingLine(
-        curPosW_, &pShootableHit_, &nextPosW, true, false, distanceMax_ - currentDistance_, NULL, dmg_.d_owner, dmg_.isFromPlayerTeam());
+        curPosW_, &pShootableHit_, &nextPosW, true,
+                                                                false, distanceMax_ - currentDistance_, NULL,
+                                                                dmg_.d_owner, dmg_.isFromPlayerTeam( ) );
 
     if (block_mask == 1) {
         // Projectile has reached initial target
@@ -616,100 +667,152 @@ bool ProjectileShot::moveProjectile(uint32_t elapsed, Mission *pMission) {
     return endMove;
 }
 
-BulletShot::BulletShot(Mission *mission, const DamageToInflict &damage,
-        std::shared_ptr<BulletContacts> contacts) : ProjectileShot(damage),
-        contacts_(contacts ? std::move(contacts) : std::make_shared<BulletContacts>()) {
+// Initialize the flying shot and its visual profile.
+BulletShot::BulletShot( Mission* mission, const DamageToInflict& damage,
+                        std::shared_ptr<BulletContacts> contacts )
+    : ProjectileShot( damage ),
+      contacts_( contacts ? std::move( contacts ) : std::make_shared<BulletContacts>( ) )
+{
     ++contacts_->alive;
-    const auto profile = g_Ctx.bulletProfile(static_cast<int>(damage.pWeapon->getClass()->getType()));
+    const auto profile = g_Ctx.bulletProfile( static_cast<int>( damage.pWeapon->getClass( )->getType( ) ) );
     speed_ = profile.speed * 256.0;
     traceLength_ = profile.length * 256.0 / 100.0;
-    if (distanceMax_ == 0) incX_ = incY_ = incZ_ = 0;
-    const auto bound = [this](double origin, double direction, double maximum) {
-        if (direction > 0) distanceMax_ = std::min(distanceMax_, std::max(0.0, (maximum - origin) / direction));
-        if (direction < 0) distanceMax_ = std::min(distanceMax_, std::max(0.0, -origin / direction));
+    if ( distanceMax_ == 0 )
+    {
+        incX_ = incY_ = incZ_ = 0;
+    }
+    const auto bound = [this]( double origin, double direction, double maximum )
+    {
+        if ( direction > 0 )
+        {
+            distanceMax_ = std::min( distanceMax_, std::max( 0.0, (maximum-origin) / direction ) );
+        }
+        if ( direction < 0 )
+        {
+            distanceMax_ = std::min( distanceMax_, std::max( 0.0, -origin / direction ) );
+        }
     };
-    bound(curPosW_.x, incX_, (mission->mmax_x_ - 1) * 256);
-    bound(curPosW_.y, incY_, (mission->mmax_y_ - 1) * 256);
-    bound(curPosW_.z, incZ_, (mission->mmax_z_ - 1) * 128);
-    dmg_.playerOrigin = damage.isFromPlayerTeam();
-    objectImpact_ = damage.pWeapon->getClass()->impactAnims()->objectHit;
-    groundImpact_ = damage.pWeapon->getClass()->impactAnims()->groundHit;
-    countHit_ = damage.d_owner && damage.d_owner->is(MapObject::kNaturePed) &&
-        static_cast<PedInstance*>(damage.d_owner)->isOurAgent();
-    auto trace = std::make_unique<SFXObject>(mission->get_map(), SFXObject::sfxt_BulletTrace);
-    trace_ = trace.get();
-    trace_->setBulletIntensity(profile.intensity);
-    trace_->setLaserTrace(damage.dtype == kDmgTypeLaser);
-    trace_->setPosition(curPosW_);
-    mission->addSfxObject(std::move(trace));
+    bound( curPosW_.x, incX_, (mission->mmax_x_-1) * 256 );
+    bound( curPosW_.y, incY_, (mission->mmax_y_-1) * 256 );
+    bound( curPosW_.z, incZ_, (mission->mmax_z_-1) * 128 );
+    dmg_.playerOrigin = damage.isFromPlayerTeam( );
+    objectImpact_ = damage.pWeapon->getClass( )->impactAnims( )->objectHit;
+    groundImpact_ = damage.pWeapon->getClass( )->impactAnims( )->groundHit;
+    countHit_ = damage.d_owner && damage.d_owner->is( MapObject::kNaturePed ) &&
+                static_cast<PedInstance*>( damage.d_owner )->isOurAgent( );
+    auto trace = std::make_unique<SFXObject>( mission->get_map( ), SFXObject::sfxt_BulletTrace );
+    trace_ = trace.get( );
+    trace_->setBulletIntensity( profile.intensity );
+    trace_->setLaserTrace( damage.dtype == kDmgTypeLaser );
+    trace_->setBulletFadeMs( static_cast<uint32_t>( profile.fadeMs ) );
+    trace_->setPosition( curPosW_ );
+    mission->addSfxObject( std::move( trace ) );
 }
 
-bool BulletShot::animate(uint32_t elapsed, Mission *mission) {
-    if (lifeOver_) return false;
-    if (contacts_->visited == 0) contacts_->expected = contacts_->alive;
-    const bool changed = ProjectileShot::animate(elapsed, mission);
-    if (lifeOver_) --contacts_->alive;
-    if (++contacts_->visited == contacts_->expected) {
-        for (auto& [target, damage] : contacts_->pending) {
-            target->handleHit(damage);
-            if (countHit_ && contacts_->counted.insert(target).second) mission->stats()->incrHits();
+// Advance the flying shot for the elapsed simulation time.
+bool BulletShot::animate( uint32_t elapsed, Mission* mission )
+{
+    if ( lifeOver_ )
+    {
+        return false;
+    }
+    if ( contacts_->visited == 0 )
+    {
+        contacts_->expected = contacts_->alive;
+    }
+    const bool changed = ProjectileShot::animate( elapsed, mission );
+    if ( lifeOver_ )
+    {
+        --contacts_->alive;
+    }
+    if ( ++contacts_->visited == contacts_->expected )
+    {
+        for ( auto& [target, damage] : contacts_->pending )
+        {
+            target->handleHit( damage );
+            if ( countHit_ && contacts_->counted.insert( target ).second )
+            {
+                mission->stats( )->incrHits( );
+            }
         }
-        contacts_->pending.clear();
+        contacts_->pending.clear( );
         contacts_->visited = 0;
     }
     return changed;
 }
 
-bool BulletShot::moveProjectile(uint32_t elapsed, Mission *mission) {
-    if (elapsed == 0) return false;
-    const double nextDistance = std::min(distanceMax_, currentDistance_ + speed_ * elapsed / 1000.0);
+// Advance the projectile and test the segment for contact.
+bool BulletShot::moveProjectile( uint32_t elapsed, Mission* mission )
+{
+    if ( elapsed == 0 )
+    {
+        return false;
+    }
+    const double nextDistance = std::min( distanceMax_, currentDistance_ + speed_ * elapsed / 1000.0 );
     WorldPoint next;
-    next.x = dmg_.originLocW.x + static_cast<int>(incX_ * nextDistance);
-    next.y = dmg_.originLocW.y + static_cast<int>(incY_ * nextDistance);
-    next.z = dmg_.originLocW.z + static_cast<int>(incZ_ * nextDistance);
+    next.x = dmg_.originLocW.x + static_cast<int>( incX_ * nextDistance );
+    next.y = dmg_.originLocW.y + static_cast<int>( incY_ * nextDistance );
+    next.z = dmg_.originLocW.z + static_cast<int>( incZ_ * nextDistance );
     pShootableHit_ = nullptr;
     // Check the entire step, including at low FPS. The original shooter is
     // excluded even after dropping the gun or dying; no target homing.
-    const auto mask = mission->checkIfBlockersInShootingLine(curPosW_, &pShootableHit_, &next,
-        true, false, distanceMax_ + 2.0, nullptr, dmg_.d_owner, dmg_.isFromPlayerTeam());
-    if (mask == Mission::kBMaskBlockerTargetOutOfMap) {
-        trace_->forceEndofLife();
+    const auto mask = mission->checkIfBlockersInShootingLine( curPosW_, &pShootableHit_, &next, true, false,
+                                                              distanceMax_ + 2.0, nullptr, dmg_.d_owner,
+                                                              dmg_.isFromPlayerTeam( ) );
+    if ( mask == Mission::kBMaskBlockerTargetOutOfMap )
+    {
+        trace_->forceEndofLife( );
         return true;
     }
     curPosW_ = next;
     currentDistance_ = nextDistance;
-    if (mask != 1) {
-        currentDistance_ = std::hypot(double(next.x - dmg_.originLocW.x),
-            double(next.y - dmg_.originLocW.y), double(next.z - dmg_.originLocW.z));
+    if ( mask != 1 )
+    {
+        currentDistance_ =
+            std::hypot( double( next.x - dmg_.originLocW.x ), double( next.y - dmg_.originLocW.y ),
+                        double( next.z - dmg_.originLocW.z ) );
     }
-    drawTrace(mission);
+    drawTrace( mission );
     drawImpact_ = true;
     return mask != 1 || nextDistance >= distanceMax_;
 }
 
-void BulletShot::drawTrace([[maybe_unused]] Mission *mission) {
-    trace_->setPosition(curPosW_);
-    const double length = std::min(traceLength_, currentDistance_);
+// Draw the trail between the projectile's sampled positions.
+void BulletShot::drawTrace( [[maybe_unused]] Mission* mission )
+{
+    trace_->setPosition( curPosW_ );
+    const double length = std::min( traceLength_, currentDistance_ );
     // Isometric projection of a short tail, in map pixels before zoom.
-    trace_->setBulletTail({static_cast<int>(-(incX_ - incY_) * length / 8.0),
-        static_cast<int>(-(incX_ + incY_) * length / 16.0 + incZ_ * length / 8.0)});
+    trace_->setBulletTail(
+        { static_cast<int>( -(incX_-incY_) * length / 8.0 ),
+          static_cast<int>( -(incX_+incY_) * length / 16.0 + incZ_ * length / 8.0 ) } );
 }
 
-void BulletShot::inflictDamage(Mission *mission) {
+// Apply the projectile's damage at contact.
+void BulletShot::inflictDamage( Mission* mission )
+{
     lifeOver_ = true;
     trace_->finishProjectileLight( ); // Brief terminal streak also makes close shots readable.
-    if (!drawImpact_) return;
-    notifyProjectileImpact(mission, dmg_, curPosW_);
-    const auto animation = pShootableHit_ ? objectImpact_ : groundImpact_;
-    if (animation != SFXObject::sfxt_Unknown) {
-        auto impact = std::make_unique<SFXObject>(mission->get_map(), animation);
-        impact->setPosition(curPosW_);
-        impact->correctZ(mission->get_map()->maxZ());
-        mission->addSfxObject(std::move(impact));
+    if ( !drawImpact_ )
+    {
+        return;
     }
-    if (pShootableHit_) {
-        const auto [hit, inserted] = contacts_->pending.try_emplace(pShootableHit_, dmg_);
-        if (!inserted) hit->second.dvalue += dmg_.dvalue;
+    notifyProjectileImpact( mission, dmg_, curPosW_ );
+    const auto animation = pShootableHit_ ? objectImpact_ : groundImpact_;
+    if ( animation != SFXObject::sfxt_Unknown )
+    {
+        auto impact = std::make_unique<SFXObject>( mission->get_map( ), animation );
+        impact->setPosition( curPosW_ );
+        impact->correctZ( mission->get_map( )->maxZ( ) );
+        mission->addSfxObject( std::move( impact ) );
+    }
+    if ( pShootableHit_ )
+    {
+        const auto [hit, inserted] = contacts_->pending.try_emplace( pShootableHit_, dmg_ );
+        if ( !inserted )
+        {
+            hit->second.dvalue += dmg_.dvalue;
+        }
     }
 }
 
@@ -722,7 +825,8 @@ void GaussGunShot::inflictDamage(Mission *pMission) {
 
     if (drawImpact_) {
         int dmgRange = dmg_.pWeapon->getClass()->rangeDmg();
-        Explosion::createExplosion(pMission, dmg_.pWeapon, curPosW_, dmgRange, dmg_.dvalue, dmg_.isFromPlayerTeam());
+        Explosion::createExplosion( pMission, dmg_.pWeapon, curPosW_, dmgRange, dmg_.dvalue,
+                                    dmg_.isFromPlayerTeam( ) );
     }
 }
 
@@ -772,10 +876,10 @@ FlamerShot::FlamerShot(Mission *pMission, const DamageToInflict &dmg) :
     );
 
     sfx->setPosition(dmg.originLocW);
+    sfx->setProjectileLight( true );
 
     // that we keep in memory to update its position
     pFlame_ = sfx.get();
-    pFlame_->setProjectileLight( true );
 
     // Then store it in mission
     pMission->addSfxObject(std::move(sfx));
@@ -792,9 +896,8 @@ void FlamerShot::drawTrace([[maybe_unused]] Mission *pMission) {
 
 void FlamerShot::inflictDamage(Mission *pMission) {
     lifeOver_ = true;
-    // target was hit (or shot reached an end)  so we
-    // can get rid of sfxobject
-    // it will be destroyed by the GameplayMenu loop
+    // Stop drawing flame artwork on contact, retaining the same fading
+    // point light used by bullets and laser bolts at the final position.
     pFlame_->finishProjectileLight( );
     pFlame_ = nullptr;
     if (pShootableHit_ != NULL) {

@@ -200,11 +200,15 @@ void BriefMinimapRenderer::render(const fs_eng::Palette & palette) {
                     c = pBriefing_->minimap()->getColourAt(tx, ty);
                     break;
                 case 1: // our agent
-                    c = timerMiniMapBlink_.state() ? fs_eng::kMenuPaletteColorOrange : fs_eng::kMenuPaletteColorWhiteBlue;
+                    c = static_cast<uint8_t>( timerMiniMapBlink_.state( )
+                                                  ? fs_eng::kMenuPaletteColorOrange
+                                                  : fs_eng::kMenuPaletteColorWhiteBlue );
                     break;
                 case 2: // enemies
                     if (drawEnemies_)
-                        c = timerMiniMapBlink_.state() ? fs_eng::kMenuPaletteColorOrange : fs_eng::kMenuPaletteColorBrown;
+                        c = static_cast<uint8_t>( timerMiniMapBlink_.state( )
+                                                      ? fs_eng::kMenuPaletteColorOrange
+                                                      : fs_eng::kMenuPaletteColorBrown );
                     else
                         c = pBriefing_->minimap()->getColourAt(tx, ty);
             }
@@ -466,6 +470,7 @@ void GamePlayMinimapRenderer::onTargetObjectiveStartedEvent(fs_knl::TargetObject
 }
 
 bool GamePlayMinimapRenderer::handleTick(uint32_t elapsed) {
+    setScannerEnabled( p_mission_->getSquad( )->hasScanner( ) );
     mm_timer_ped.update(elapsed);
     mm_timer_weap.update(elapsed);
 
@@ -512,8 +517,10 @@ bool GamePlayMinimapRenderer::handleTick(uint32_t elapsed) {
 Point2D GamePlayMinimapRenderer::mapToScreenPosition(const fs_knl::TilePoint &mapPosition) {
     return 
         {
-             ((mapPosition.tx - world_.tx) * pixpertile_) + (mapPosition.ox * pixpertile_ / 256 - world_.ox * pixpertile_ / 256),
-             ((mapPosition.ty - world_.ty) * pixpertile_) + (mapPosition.oy * pixpertile_ / 256 - world_.oy * pixpertile_ / 256)};
+             ((mapPosition.tx-world_.tx) * pixpertile_) + mapPosition.ox * pixpertile_ / 256 -
+                 world_.ox * pixpertile_ / 256,
+             ((mapPosition.ty-world_.ty) * pixpertile_) + mapPosition.oy * pixpertile_ / 256 -
+                 world_.oy * pixpertile_ / 256 };
 }
 
 /*!
@@ -546,7 +553,7 @@ void GamePlayMinimapRenderer::render(const fs_eng::Palette & palette) {
     // First render the background with the tiles
     // We display 1 tile more horizontaly and vertically to be sure to cover all the viewport
     minimapTexture_->renderStretch({world_.tx, world_.ty}, 
-                                    {-world_.ox / (256 / pixpertile_), -world_.oy / (256 / pixpertile_)},
+                                    { -world_.ox * pixpertile_ / 256, -world_.oy * pixpertile_ / 256 },
                                     mm_maxtile_ + 1,
                                     mm_maxtile_ + 1,
                                     pixpertile_);

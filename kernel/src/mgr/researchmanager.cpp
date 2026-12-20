@@ -313,7 +313,7 @@ bool ResearchManager::handleWeaponDiscovered(Weapon *pWeapon) {
 
 bool ResearchManager::saveToFile(fs_utl::PortableFile &file) {
     // Search on mods
-    file.write32(availableModsSearch_.size());
+    file.write32( fs_utl::checkedNarrow<uint32_t>( availableModsSearch_.size( ) ) );
 
     for (unsigned int iMod=0; iMod < availableModsSearch_.size(); iMod++) {
         Research *pRes = availableModsSearch_.get(iMod);
@@ -321,7 +321,7 @@ bool ResearchManager::saveToFile(fs_utl::PortableFile &file) {
     }
 
     // Search on weapons
-    file.write32(availableWeaponsSearch_.size());
+    file.write32( fs_utl::checkedNarrow<uint32_t>( availableWeaponsSearch_.size( ) ) );
 
     for (unsigned int iWeap=0; iWeap < availableWeaponsSearch_.size(); iWeap++) {
         Research *pRes = availableWeaponsSearch_.get(iWeap);
@@ -363,10 +363,10 @@ bool ResearchManager::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::F
         }
 
         Research *pRes = loadResearch(mt, mv);
-        pRes->loadFromFile(infile, Research::MODS, v);
         if (pRes == NULL) {
             return false;
         }
+        pRes->loadFromFile( infile, Research::MODS, v );
         availableModsSearch_.add(pRes);
     }
 
@@ -423,10 +423,10 @@ bool ResearchManager::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::F
         }
 
         Research *pRes = loadResearch(wt);
-        pRes->loadFromFile(infile, Research::EQUIPS, v);
         if (pRes == NULL) {
             return false;
         }
+        pRes->loadFromFile( infile, Research::EQUIPS, v );
         availableWeaponsSearch_.add(pRes);
     }
 

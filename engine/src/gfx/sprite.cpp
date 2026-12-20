@@ -215,8 +215,7 @@ bool Sprite::loadSprite(uint8_t * tabData, uint8_t * spriteData, int offset,
                     if (currentPixel + runLength >
                         sprite_data_ + height_ * stride_)
                         runLength =
-                            sprite_data_ + height_ * stride_ -
-                            currentPixel;
+                            fs_utl::checkedNarrow<int>( sprite_data_ + height_ * stride_ - currentPixel );
                     // pixel run
                     for (int j = 0; j < runLength; ++j)
                         *currentPixel++ = *spriteBlocks++;
@@ -229,8 +228,7 @@ bool Sprite::loadSprite(uint8_t * tabData, uint8_t * spriteData, int offset,
                     if (currentPixel + runLength >
                         sprite_data_ + height_ * stride_)
                         runLength =
-                            sprite_data_ + height_ * stride_ -
-                            currentPixel;
+                            fs_utl::checkedNarrow<int>( sprite_data_ + height_ * stride_ - currentPixel );
                     memset(currentPixel, 255, size_t(runLength));
                     currentPixel += runLength;
 
@@ -293,8 +291,7 @@ uint8_t * Sprite::loadSprite(const uint8_t * spritesData, SpriteTabEntry entry, 
                     if (currentPixel + runLength >
                         spritePixel + height_ * stride_)
                         runLength =
-                            spritePixel + height_ * stride_ -
-                            currentPixel;
+                            fs_utl::checkedNarrow<int>( spritePixel + height_ * stride_ - currentPixel );
                     // pixel run
                     for (int j = 0; j < runLength; ++j)
                         *currentPixel++ = *spriteBlocks++;
@@ -307,8 +304,7 @@ uint8_t * Sprite::loadSprite(const uint8_t * spritesData, SpriteTabEntry entry, 
                     if (currentPixel + runLength >
                         spritePixel + height_ * stride_)
                         runLength =
-                            spritePixel + height_ * stride_ -
-                            currentPixel;
+                            fs_utl::checkedNarrow<int>( spritePixel + height_ * stride_ - currentPixel );
                     memset(currentPixel, 255, size_t(runLength));
                     currentPixel += runLength;
 

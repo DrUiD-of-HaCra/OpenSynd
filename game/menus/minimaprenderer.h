@@ -154,7 +154,7 @@ public:
 
     /*!
      * Sets the minimap center on the given object.
-     * This object should be the Agent leader.
+     * Tracks the selected agent or the selected group's scanner carrier.
      * \param pObject The MapObject on which to center the minimap.
      */
     void centerOn(fs_knl::MapObject *pObject) { pCenter_ = pObject; }
@@ -265,7 +265,7 @@ private:
     fs_knl::Mission *p_mission_;
     /*! The minimap to display.*/
     fs_knl::MiniMap *p_minimap_;
-    //! The minimap is always centered on the lead agent
+    //! Agent chosen by the current selection, preferring its scanner carrier
     fs_knl::MapObject *pCenter_;
     /*! Coords in pixels of the cross.*/
     Point2D crossPos_;

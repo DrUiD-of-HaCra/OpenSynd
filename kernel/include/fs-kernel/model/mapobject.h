@@ -29,6 +29,7 @@
 #include <math.h>
 #include <list>
 #include <memory>
+#include <chrono>
 
 #include "fs-utils/common.h"
 #include "fs-engine/enginecommon.h"
@@ -439,6 +440,60 @@ public:
  */
 class ShootableMovableMapObject : public ShootableMapObject {
 public:
+    struct PathDebug
+    {
+        enum class Result
+        {
+            Never,
+            Searching,
+            Found,
+            Partial,
+            Failed,
+            Direct
+        };
+        TilePoint from;
+        TilePoint target;
+        Result result = Result::Never;
+        uint64_t requests = 0;
+        double milliseconds = 0;
+    };
+    class PathDebugProbe
+    {
+    public:
+
+        // Begin collecting diagnostics for this route search.
+        PathDebugProbe( ShootableMovableMapObject& object, const TilePoint& target );
+
+        // Finish collecting diagnostics as the route search leaves scope.
+        ~PathDebugProbe( );
+
+        // Disable copying of this object and its state.
+        PathDebugProbe( const PathDebugProbe& ) = delete;
+
+        // Disable copying of this object and its state.
+        PathDebugProbe& operator=( const PathDebugProbe& ) = delete;
+
+        // Record the outcome of the route search.
+        bool finish( bool success, bool direct = false );
+        bool partial = false;
+
+    private:
+        ShootableMovableMapObject& object_;
+        std::chrono::steady_clock::time_point started_;
+    };
+
+    // Return diagnostics for this object's most recent route search.
+    const PathDebug& pathDebug( ) const
+    {
+        return pathDebug_;
+    }
+
+    // Expose the planned route for the debug display.
+    const std::list<TilePoint>& debugRoute( ) const
+    {
+        return dest_path_;
+    }
+
     ShootableMovableMapObject(uint16_t id, Map *pMap, ObjectNature nature, int maxSpeed = 0);
     virtual ~ShootableMovableMapObject() {}
 
@@ -451,7 +506,10 @@ public:
     }
 
     //! Effective movement limit without changing the current movement state.
-    int movementSpeedLimit() { return applySpeedModifier(maxSpeed_); }
+    int movementSpeedLimit( )
+    {
+        return applySpeedModifier( maxSpeed_ );
+    }
 
     //! Set speed to zero
     void stop() { speed_ = 0; }
@@ -491,20 +549,18 @@ public:
     //! Return true if the ped is moving
     bool isMoving() { return speed_ != 0; }
     //! Returns true if object currently has a destination point (ie it's arrived)
-    // Inspect the planned waypoints without modifying the route.
-    const std::list<TilePoint>& debugRoute( ) const
-    {
-        return dest_path_;
-    }
-
     bool hasDestination() { return !dest_path_.empty(); }
 
     FreeWay hold_on_;
 
 protected:
     bool addOffsetToPosition(int nOffX, int nOffY);
+
     //! Set the actual speed after a subclass has integrated its movement profile.
-    void setMovementSpeed(int value) { speed_ = value > 0 ? value : 0; }
+    void setMovementSpeed( int value )
+    {
+        speed_ = value > 0 ? value : 0;
+    }
 
     /*!
      * @brief Return a modified speed based on contextual parameters.
@@ -518,6 +574,7 @@ protected:
     std::list<TilePoint> dest_path_;
 
 private:
+    PathDebug pathDebug_;
     //! Current speed of the objet
     int speed_;
     //! Maximum speed of the object. For vehicle, maximum speed is fixed

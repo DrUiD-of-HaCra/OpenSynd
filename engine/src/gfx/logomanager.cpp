@@ -152,7 +152,7 @@ uint8_t LogoManager::getColorAtIndex(int colourIdx) {
     if (colourIdx < 0 || colourIdx >= kMaxColour) {
         colourIdx = 0;
     }
-    return g_Colours[colourIdx];
+    return static_cast<uint8_t>( g_Colours[colourIdx] );
 }
 
 int LogoManager::numLogos()

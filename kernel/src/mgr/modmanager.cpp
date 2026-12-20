@@ -240,7 +240,7 @@ Mod *ModManager::loadMod(Mod::EModType mt, Mod::EModVersion ver) {
 }
 
 bool ModManager::saveToFile(fs_utl::PortableFile &file) {
-    file.write32(mods_.size());
+    file.write32( fs_utl::checkedNarrow<uint32_t>( mods_.size( ) ) );
 
     for(unsigned int i=0; i<mods_.size(); i++) {
         Mod *pMod = mods_.get(i);
@@ -250,7 +250,9 @@ bool ModManager::saveToFile(fs_utl::PortableFile &file) {
     return true;
 }
 
-bool ModManager::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::FormatVersion& v) {
+// Restore the mod manager state from a saved campaign.
+bool ModManager::loadFromFile( fs_utl::PortableFile& infile, [[maybe_unused]] const fs_utl::FormatVersion& v )
+{
 
     int nbMods = infile.read32();
 

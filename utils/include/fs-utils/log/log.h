@@ -26,21 +26,15 @@
 #include <string>
 #include <string_view>
 #include <format>
+#include <vector>
+#include <filesystem>
 
-// Logging is enabled only in debug mode
-#ifdef _DEBUG
-
-#define LOG(t, c, m, str) { if (Log::canLog(t)) {Log::logHeader(t, c, m, "DEBUG"); Log::logMessage str;} }  // NOLINT
-#define FSERR(t, c, m, str) { if (Log::canLog(t)) {Log::logHeader(t, c, m, "ERROR"); Log::logMessage str;} printf ("ERROR: "); printf str; printf("\n");}  // NOLINT
-#define FSINFO(t, c, m, str) { if (Log::canLog(t)) {Log::logHeader(t, c, m, "INFO "); Log::logMessage str;} printf ("INFO : "); printf str; printf("\n");}  // NOLINT
-
-#else
-
-#define LOG(type, comp, meth, str)
-#define FSERR(t, c, m, str)  { printf ("ERROR: "); printf str; printf("\n");}  // NOLINT
-#define FSINFO(t, c, m, str) { printf ("INFO : "); printf str; printf("\n");}  // NOLINT
-
-#endif
+// Categories filter verbose messages; warnings/errors always remain visible.
+#define LOG( t, c, m, str ) { if (Log::canLog(t)) {Log::logHeader(t, c, m, "INFO"); Log::logMessage str;} }
+#define FSERR( t, c, m, str ) { Log::logHeader(t, c, m, "ERROR"); Log::logMessage str; }
+#define FSINFO( t, c, m, str ) { Log::logHeader(t, c, m, "INFO"); Log::logMessage str; }
+#define FSWARN( t, c, m, str ) { Log::logHeader(t, c, m, "WARNING"); Log::logMessage str; }
+#define FSASSET( t, c, m, str ) { if (Log::canLog(t)) {Log::logHeader(t, c, m, "ASSET"); Log::logMessage str;} }
 
 //! A logger for displaying debug informations.
 /*!
@@ -49,7 +43,7 @@
  * information which can be filtered through the mask value.<BR>
  * The logger must initialized by calling the initialize() method and
  * closed using the close() method.<BR>
- * The logger can then be used with the LOG macro which is enabled only in debug mode.
+ * The logger is available in both Debug and Release builds.
  * Here is an example of a call to the logger :<BR>
  * <code>
  * LOG(Log::k_FLG_GFX, "run", "run", ("Loading %d sprites from mfnt-0.dat", tabSize / 6))
@@ -76,8 +70,36 @@ class Log {
     /*! This flag enables logging relatives to the sound system.*/
     static const uint64_t k_FLG_SND;
 
+    //! Existing files are copied to the first free .bak.N before truncation.
+    //! Backup failure preserves the old file and leaves console logging active.
     //! Log initialization.
     static bool initialize(std::string mask, const char *filename);
+
+    // Initialize logging on its first use.
+    static void initializeOnce( );
+    struct Line
+    {
+        uint64_t sequence;
+        std::string text;
+    };
+
+    // Write a message to the enabled log destinations.
+    static void write( std::string_view level, std::string_view component, std::string_view text );
+
+    // Return recent entries from the in-memory log.
+    static std::vector<Line> recent( );
+
+    // Return recent log entries for the debug console.
+    static std::vector<Line> consoleRecent( );
+
+    // Return the sequence number of the latest log entry.
+    static uint64_t latestSequence( );
+
+    // Set the log categories included in output.
+    static void setMask( const std::string& mask );
+
+    // Return the log file path for display.
+    static std::string pathText( const std::filesystem::path& path );
 
     //! Returns true if logging is enabled for the given type.
     static int canLog(uint64_t type);
@@ -101,8 +123,6 @@ class Log {
     /*! The current logging mask. By default , ALL is set.*/
     static uint64_t logMask_;
 
-    /*! A pointer to a log file.*/
-    static FILE *logfile_;
 };
 
 namespace fs_utl {
@@ -112,7 +132,7 @@ class Error {
    
    /*!
     * Set an error message for later display.
-    * In debug mode, the message is displayed in the log
+    * The message is recorded as ERROR in Debug and Release.
     * @tparam ...Args 
     * @param type Type of log
     * @param comp The class where the error happened
@@ -124,12 +144,8 @@ class Error {
    static void setError(uint64_t type, const char * comp, const char * method, std::string_view rt_fmt_str, Args&&... args) {
       errorMsg_.assign(std::vformat(rt_fmt_str, std::make_format_args(args...)));
       // Log the message
-#ifdef _DEBUG
-      if (Log::canLog(type)) {
-         Log::logHeader(type, comp, method, "ERROR");
-         Log::logMessage(errorMsg_.c_str());
-      }
-#endif
+         Log::logHeader( type, comp, method, "ERROR" );
+         Log::logMessage( "%s", errorMsg_.c_str( ) );
    }
 
    //! Return the last registered error

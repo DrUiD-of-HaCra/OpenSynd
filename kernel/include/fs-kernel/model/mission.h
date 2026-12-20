@@ -36,6 +36,7 @@
 #include "fs-kernel/model/map.h"
 #include "fs-kernel/model/leveldata.h"
 #include "fs-kernel/model/pathsurfaces.h"
+#include "fs-utils/debug/debug.h"
 #include "fs-kernel/model/squad.h"
 #include "fs-kernel/mgr/weaponmanager.h"
 
@@ -126,8 +127,6 @@ enum class SurfaceType : uint8_t
  */
 class Mission {
 public:
-    int sourceMissionId = 0;
-
     /*!
      * List of all possible mission status.
      */
@@ -161,6 +160,9 @@ public:
     //! Update mission state
     void handleTick(uint32_t elapsed, uint32_t diff);
 
+    //! Optional local separation on open flat ground, using simulation time.
+    void separatePeds( uint32_t elapsed );
+
     //! Returns true if mission status is failed
     bool failed() { return status_ == kMissionStatusFailed; }
     //! Returns true if mission status is completed
@@ -170,11 +172,11 @@ public:
     //! Returns mission status
     Status getStatus() { return status_; }
 
-    // Settle a completed or abandoned mission only once.
+    //! Claim campaign settlement once for this mission instance.
     bool claimCampaignSettlement( )
     {
-        if ( campaignSettled_ || (status_ != kMissionStatusCompleted &&
-             status_ != kMissionStatusFailed && status_ != kMissionStatusAborted) )
+        if ( campaignSettled_ || (status_ != kMissionStatusCompleted && status_ != kMissionStatusFailed &&
+                                   status_ != kMissionStatusAborted) )
         {
             return false;
         }
@@ -184,8 +186,12 @@ public:
 
     //! Adds an objective for the mission
     void addObjective(ObjectiveDesc *pObjective) { objectives_.push_back(pObjective); }
+
+    // Check whether the entity belongs to the active objective.
+    bool isActiveObjectiveTarget( const MapObject* object ) const;
+
     //! Includes future objectives: traffic must not block their scripted actors.
-    bool isObjectiveTarget(const MapObject *object) const;
+    bool isObjectiveTarget( const MapObject* object ) const;
     //! Check if objectives are completed or failed
     void checkObjectives();
     void objectiveMsg(std::string& msg);
@@ -205,6 +211,47 @@ public:
     int map() { return i_map_id_; }
     uint16_t mapId() { return i_map_id_; }
 
+    // Collect mission state for the world diagnostics.
+    fs_utl::WorldSnapshot debugWorldSnapshot( );
+
+    // Return the GAME identifier used to load this mission.
+    int sourceMissionId( ) const
+    {
+        return sourceMissionId_;
+    }
+
+    // Return the palette identifier associated with this mission.
+    int sourcePaletteId( ) const
+    {
+        return sourcePaletteId_;
+    }
+
+    // Record the source identifiers for diagnostics.
+    void setDebugSource( int missionId, int paletteId )
+    {
+        sourceMissionId_ = missionId;
+        sourcePaletteId_ = paletteId;
+    }
+
+    // Check whether this mission uses a test scenario.
+    bool isTestLevel( ) const
+    {
+        return testLevel_;
+    }
+
+    // Mark the mission as a test scene.
+    void setTestLevel( )
+    {
+        testLevel_ = true;
+    }
+    bool testResetZone = true;
+
+    // Transfer ownership of a test weapon to the mission.
+    void ownTestWeapon( std::unique_ptr<WeaponInstance> weapon )
+    {
+        testWeapons_.push_back( std::move( weapon ) );
+    }
+
     int mapWidth();
     int mapHeight();
 
@@ -216,9 +263,10 @@ public:
     //*************************************
     // Map objects
     //*************************************
-    // Return the number of projectiles still in flight.
-    size_t numProjectiles( ) const { return projectileShots_.size( ); }
-
+    size_t numProjectiles( ) const
+    {
+        return projectileShots_.size( );
+    }
     size_t numPeds() { return peds_.size(); }
     PedInstance *ped(size_t i) { return peds_[i]; }
     void addPed(PedInstance *p) { peds_.push_back(p); }
@@ -293,12 +341,18 @@ public:
     uint8_t checkBlockedByTile(const WorldPoint & originLoc, WorldPoint *pTargetPosW, bool updateLoc, double distanceMax, double *pFinalDest = NULL);
     //! Check if an object is blocking the line between originLoc and pTargetPosW
     MapObject * checkBlockedByObject(WorldPoint * originLoc, WorldPoint * pTargetPosW,
-        double *dist, const ShootableMapObject *pOrigin, bool ignorePlayerTeam = false);
+        double* dist,
+                                     const ShootableMapObject* pOrigin, bool ignorePlayerTeam = false );
     //! Check if tile or object blocks the line between originLoc and pTarget
     uint8_t checkIfBlockersInShootingLine(const WorldPoint & originLoc, ShootableMapObject **pTarget,
         WorldPoint *pTargetPosW = NULL, bool setBlocker = false,
-        bool checkTileOnly = false, double maxr = -1.0, double * distTo = NULL, const ShootableMapObject *pOrigin = NULL,
-        std::optional<bool> playerShot = std::nullopt);
+                                           bool checkTileOnly = false, double maxr = -1.0,
+                                           double* distTo = NULL, const ShootableMapObject* pOrigin = NULL,
+                                           std::optional<bool> playerShot = std::nullopt );
+
+    // Debug-only horizontal contour at the same origin height as a hitscan shot.
+    std::vector<WorldPoint> shootingVisibilityContour( PedInstance* ped, double range );
+
     //! Returns the distance between a ped and a object if a path exists between the two
     uint8_t getPathLengthBetween(PedInstance *pPed, ShootableMapObject* objectToReach, double distanceMax, double *length);
 
@@ -375,8 +429,12 @@ protected:
      * aborted if user escapes the mission, failed if
      * missions objectives are not fullfilled or completed.
      */
+    int sourceMissionId_ = -1;
+    int sourcePaletteId_ = -1;
     Status status_;
     bool campaignSettled_ = false;
+    bool testLevel_ = false;
+    std::vector<std::unique_ptr<WeaponInstance>> testWeapons_;
 
     int min_x_, min_y_, max_x_, max_y_;
     /*!

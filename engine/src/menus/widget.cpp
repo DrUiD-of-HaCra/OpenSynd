@@ -218,7 +218,9 @@ Option::Option(Menu *peer, int x, int y, int width, int height, const char *text
             }
             // copy char
             utf8::append(codePoint, newText);
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
             continue;
         }
@@ -253,9 +255,11 @@ void Option::draw() {
     int x = x_;
 
     if (text_.isHighlighted() && lightWidget_ != NULL) {
-        getPeer()->menuSprites().drawSprite(lightWidget_->id(), x, y_, false, true);
+        getPeer( )->menuSprites( ).drawSprite( fs_utl::checkedNarrow<int>( lightWidget_->id( ) ), x, y_,
+                                               false, true );
     } else if (darkWidget_ != NULL) {
-        getPeer()->menuSprites().drawSprite(darkWidget_->id(), x, y_, false, true);
+        getPeer( )->menuSprites( ).drawSprite( fs_utl::checkedNarrow<int>( darkWidget_->id( ) ), x, y_, false,
+                                               true );
     }
 
     text_.draw();
@@ -569,7 +573,9 @@ void TextField::handleBackSpace() {
                 }
                 currentPos++;
 
-            } catch (const utf8::invalid_utf8& exc) {
+            }
+            catch ( const utf8::invalid_utf8& )
+            {
                 LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
                 continue;
             }
@@ -597,7 +603,9 @@ void TextField::handleDelete() {
             }
             currentPos++;
 
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
             continue;
         }
@@ -624,7 +632,9 @@ void TextField::handleCharacter(FS_Key key) {
             utf8::append(codePoint, newText);
             currentPos++;
 
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
             continue;
         }
@@ -638,7 +648,9 @@ void TextField::handleCharacter(FS_Key key) {
             auto codePoint = utf8::next(b,e);
             utf8::append(codePoint, newText);
             currentPos++;
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
             continue;
         }
@@ -661,7 +673,8 @@ bool TextField::handleKey(FS_Key key) {
     } else if (key.keyCode == kKeyCode_Right) {
         auto dist = utf8::distance(text_.getText().begin(), text_.getText().end());
         // Move caret to the right until the end of the text
-        if (caretPosition_ < dist) {
+        if ( caretPosition_ < static_cast<size_t>( dist ) )
+        {
             caretPosition_++;
             needRedraw = true;
         }
@@ -715,7 +728,9 @@ void TextField::handleMouseDown(Point2D point, [[maybe_unused]] int button) {
                     break;
                 }
                 currentPos++;
-            } catch (const utf8::invalid_utf8& exc) {
+            }
+            catch ( const utf8::invalid_utf8& )
+            {
                 LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
                 continue;
             }
@@ -746,7 +761,9 @@ void TextField::drawCaret() {
             utf8::append(codePoint, tmpText);
             currentPos++;
 
-        } catch (const utf8::invalid_utf8& exc) {
+        }
+        catch ( const utf8::invalid_utf8& )
+        {
             LOG(Log::k_FLG_IO, "Option", "Option", ("Invalid utf8 character in %s", text_.getText().c_str()));
             continue;
         }

@@ -47,7 +47,8 @@ namespace rnc {
     //! Error control
     uint16_t crc(uint8_t *packed_data, size_t packed_length);
     //! Decompress the data
-    RncRetCode unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t &length);
+    RncRetCode unpack( uint8_t* packed_data, size_t packed_size, uint8_t* unpacked_data, size_t capacity,
+                       size_t& length );
 
 }
 

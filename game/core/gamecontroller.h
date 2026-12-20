@@ -28,6 +28,7 @@
 
 #include <cassert>
 #include <list>
+#include <optional>
 #include <memory>
 
 #include "fs-utils/misc/singleton.h"
@@ -87,6 +88,39 @@ class GameController : public Singleton < GameController > {
     fs_knl::MissionBriefing *loadBriefing(int n);
     //! Loads mission
     bool loadSelectedMission();
+
+    // Load the campaign preparation saved with the recorded session.
+    bool loadSessionCampaign( const std::filesystem::path& folder );
+
+    // Restore the campaign saved before entering replay.
+    bool restoreSessionCampaign( const std::filesystem::path& path )
+    {
+        return loadCampaign( path.string( ) );
+    }
+
+    // Save campaign preparation for mission playback.
+    bool saveSessionCampaign( const std::filesystem::path& path )
+    {
+        return saveCampaign( path.string( ), "Session replay", true );
+    }
+
+    // Start the test scene from defaults or its saved scenario.
+    bool startTestLevel( bool loadSave );
+
+    // Dispatch a console command for the test scenario.
+    std::string testLevelCommand( const std::string& command, const std::vector<std::string>& args );
+
+    // Check whether the test scene has a pending reload.
+    bool hasTestLevelReload( ) const
+    {
+        return pendingTestLevel_.has_value( );
+    }
+
+    // Rebuild the test scene from the pending scenario.
+    bool applyTestLevelReload( );
+
+    // Check the reset area after advancing the test scene.
+    void updateTestLevelResetZone( );
     //! Checks if mission is completed and updates game state
     void handle_mission_end(fs_knl::Mission *p_mission);
 
@@ -94,19 +128,46 @@ class GameController : public Singleton < GameController > {
     bool saveGameToFile(int fileSlot, std::string name);
     //! Load game from a file
     bool loadGameFromFile(int fileSlot);
-    bool saveMissionCheckpoint();
-    bool saveCampaignCheckpoint();
-    bool hasAutosave(int historyIndex) const;
-    bool loadAutosave(int historyIndex);
-    bool hasContinue() const;
-    bool continueGame();
-    bool resumesMission() const { return resumeMission_; }
+
+    // Save the squad preparation before mission entry.
+    bool saveMissionCheckpoint( );
+
+    // Save progress at the campaign map.
+    bool saveCampaignCheckpoint( );
+
+    // Check whether a valid campaign autosave exists.
+    bool hasAutosave( int historyIndex ) const;
+
+    // Restore the campaign autosave.
+    bool loadAutosave( int historyIndex );
+
+    // Check whether a saved campaign can be continued.
+    bool hasContinue( ) const;
+
+    // Resume the campaign from the selected save.
+    bool continueGame( );
+
+    // Check whether loading should reopen squad preparation.
+    bool resumesMission( ) const
+    {
+        return resumeMission_;
+    }
 
 private:
-    bool saveCampaign(const std::string& path, const std::string& name, bool missionStart);
-    bool loadCampaign(const std::string& path);
-    bool saveAutosave(bool missionStart);
+
+    // Serialize campaign progress to the requested save file.
+    bool saveCampaign( const std::string& path, const std::string& name, bool missionStart );
+
+    // Restore campaign progress from the requested file.
+    bool loadCampaign( const std::string& path );
+
+    // Write the current campaign autosave.
+    bool saveAutosave( bool missionStart );
     bool resumeMission_ = false;
+    std::optional<fs_knl::TestLevelScene> pendingTestLevel_;
+    std::optional<fs_knl::TestLevelScene> initialTestLevel_;
+    bool insideTestResetZone_ = false;
+    bool testReloadUpdatesBaseline_ = false;
     //! Sync the returning agents with the cryo chamber roster
     void transferAgentToCryoChamber(fs_knl::Mission *pMission);
     //! Simulates syndicates fighting for countries

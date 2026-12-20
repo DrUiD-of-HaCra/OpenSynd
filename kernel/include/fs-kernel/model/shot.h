@@ -70,13 +70,16 @@ class InstantImpactShot : public Shot {
         const DamageToInflict &dmg) : Shot(dmg) {}
 
     void inflictDamage(Mission *pMission) override;
+
     //! Use the same spread, but resolve contacts during flight (local P61 mode).
-    void launchBullets(Mission *pMission);
+    void launchBullets( Mission* pMission );
  private:
-    void resolveImpacts(Mission *pMission, bool flying);
+
+    // Apply the resolved contacts for this shot.
+    void resolveImpacts( Mission* pMission, bool flying );
     //! Spread the impact on the ground
     void diffuseImpact(Mission *m, const WorldPoint &originLocW,
-                       WorldPoint *pImpactPosW, double angle);
+                       WorldPoint* pImpactPosW, double angle );
 
     //!
     void createImpactAnimation(Mission *pMission,
@@ -92,11 +95,13 @@ class Explosion : public Shot {
  public:
     //! Creates an explosion at the location of owner
     static void createExplosion(Mission *pMission, ShootableMapObject *pOwner,
-                                double range, int dmgValue = 16, std::optional<bool> playerOrigin = std::nullopt);
+                                double range,
+                                  int dmgValue = 16, std::optional<bool> playerOrigin = std::nullopt );
     //! Creates an explosion at the given location
     static void createExplosion(Mission *pMission, ShootableMapObject *pOwner,
                                 const WorldPoint &location, double range,
-                                int dmgValue, std::optional<bool> playerOrigin = std::nullopt);
+                                int dmgValue,
+                                  std::optional<bool> playerOrigin = std::nullopt );
 
     explicit Explosion(const DamageToInflict &dmg);
 
@@ -164,18 +169,32 @@ class ProjectileShot: public Shot {
 /*!
  * Local P61 bullet: fixed trajectory, swept contacts and a short moving trace.
  */
-class BulletShot : public ProjectileShot {
- public:
-    BulletShot(Mission *mission, const DamageToInflict &damage,
-        std::shared_ptr<BulletContacts> contacts = {});
-    bool animate(uint32_t elapsed, Mission *mission) override;
-    void inflictDamage(Mission *mission) override;
- protected:
-    bool moveProjectile(uint32_t elapsed, Mission *mission) override;
-    void drawTrace(Mission *mission) override;
- private:
-    SFXObject *trace_;
-    SFXObject::SfxType objectImpact_, groundImpact_;
+class BulletShot : public ProjectileShot
+{
+public:
+
+    // Initialize the flying shot and its visual profile.
+    BulletShot( Mission* mission, const DamageToInflict& damage,
+                std::shared_ptr<BulletContacts> contacts = { } );
+
+    // Advance the flying shot for the elapsed simulation time.
+    bool animate( uint32_t elapsed, Mission* mission ) override;
+
+    // Apply the projectile's damage at contact.
+    void inflictDamage( Mission* mission ) override;
+
+protected:
+
+    // Advance the projectile and test the segment for contact.
+    bool moveProjectile( uint32_t elapsed, Mission* mission ) override;
+
+    // Draw the trail between the projectile's sampled positions.
+    void drawTrace( Mission* mission ) override;
+
+private:
+    SFXObject* trace_;
+    SFXObject::SfxType objectImpact_;
+    SFXObject::SfxType groundImpact_;
     bool countHit_;
     double traceLength_;
     std::shared_ptr<BulletContacts> contacts_;

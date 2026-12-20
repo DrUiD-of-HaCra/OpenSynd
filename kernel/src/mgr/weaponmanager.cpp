@@ -211,7 +211,7 @@ Weapon * WeaponManager::loadWeapon(Weapon::WeaponType wt) {
 }
 
 bool WeaponManager::saveToFile(fs_utl::PortableFile &file) {
-    file.write32(availableWeapons_.size());
+    file.write32( fs_utl::checkedNarrow<uint32_t>( availableWeapons_.size( ) ) );
 
     for(unsigned int i=0; i<availableWeapons_.size(); i++) {
         Weapon *pWeapon = availableWeapons_.get(i);
@@ -221,7 +221,10 @@ bool WeaponManager::saveToFile(fs_utl::PortableFile &file) {
     return true;
 }
 
-bool WeaponManager::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::FormatVersion& v) {
+// Restore weapon availability from a saved campaign.
+bool WeaponManager::loadFromFile( fs_utl::PortableFile& infile,
+                                  [[maybe_unused]] const fs_utl::FormatVersion& v )
+{
     int nbWeap = infile.read32();
 
     for (int i = 0; i < nbWeap; i++) {
@@ -288,7 +291,8 @@ bool WeaponManager::checkDmgTypeCanShootStrict(uint32_t dmg, bool &can_shoot)
     for (std::vector<Weapon *>::iterator it = all_game_weapons_.begin();
         it != all_game_weapons_.end();it++)
     {
-        if ((*it)->dmgType() == dmg) {
+        if ( static_cast<uint32_t>( (*it)->dmgType( ) ) == dmg )
+        {
             found = true;
             if (((*it)->shotProperty() & Weapon::spe_CanShoot) != 0)
                 can_shoot = true;

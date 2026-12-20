@@ -162,7 +162,7 @@ public:
     }
 
     // Draw the visible map and its mission objects.
-    void render( const Point2D& worldPos, const fs_eng::CameraZoom& zoom );
+    void render( const Point2D& worldPos, const fs_eng::CameraZoom& zoom, Point2D mouse );
 
 private:
     //! The width of the left control panel in Gameplaymenu
@@ -181,6 +181,13 @@ private:
     //! Get the hashkey of the tile for the given object
     static int tileHashKey(fs_knl::MapObject * m);
 
+    // Draw the enabled map diagnostics.
+    void renderDebug( const Point2D& viewport );
+
+    // Draw the lighting inspection overlay.
+    void renderLightDebug( const Point2D& viewport, Point2D mouse, const fs_eng::LightInspection& probe,
+                           const std::vector<fs_eng::FlatLight>& lights, const std::vector<int>& slots,
+                           const fs_eng::EmissionFrame* emissions, bool lighting, bool artificialLights );
     void listObjectsToDraw(const Point2D &viewport);
     bool isObjectInsideDrawingArea(fs_knl::MapObject *pObject, const Point2D &viewport);
 
@@ -216,7 +223,12 @@ private:
     std::map<int, ObjectToDraw *> objectsByTile_;
     // Animated facade overlays belong to the wall tile, not the object layer above it.
     std::map<int, ObjectToDraw*> windowsByTile_;
-
+    std::vector<fs_knl::WorldPoint> visibilityContour_;
+    std::chrono::steady_clock::time_point visibilityRefresh_{ };
+    fs_knl::PedInstance* visibilityPed_ = nullptr;
+    double visibilityRange_ = 0;
+    double lightShadeMs_ = 0;
+    bool lightOk_ = true;
 };
 
 #endif  // MENUS_MAPRENDERER_H_

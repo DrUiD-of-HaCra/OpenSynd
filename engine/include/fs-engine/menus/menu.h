@@ -127,6 +127,11 @@ public:
      */
     virtual bool handleBeforeShow() { return true; }
 
+    // Handle wheel input at the supplied pointer position.
+    virtual void mouseWheelEvent( [[maybe_unused]] Point2D point, [[maybe_unused]] int steps )
+    {
+    }
+
     //! Main render function
     void render();
 
@@ -143,9 +148,6 @@ public:
     //! Handles key pressed
     void keyEvent(FS_Key key);
     //! Handles mouse moved
-    // Receive wheel input in logical window coordinates.
-    virtual void mouseWheelEvent( Point2D, int ) { }
-
     void mouseMotionEvent(Point2D point, uint32_t state);
     //! Handles mouse button pressed
     void mouseDownEvent(Point2D point, int button);

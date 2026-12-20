@@ -72,7 +72,9 @@ namespace fs_utl {
 
         //! Sets the filename fullpath for the given slot (from 0 to 9)
         static void getFullPathForSaveSlot(int slot, std::string &path);
-        static bool replaceFile(const std::string& temporary, const std::string& destination);
+
+        // Replace the destination with the completed file.
+        static bool replaceFile( const std::string& temporary, const std::string& destination );
         //! Returns the list of game saved names
         static void getGameSavedNames(std::vector<std::string> &files);
         static uint8 *loadOriginalFileToMem(const std::string& filename, size_t &filesize);

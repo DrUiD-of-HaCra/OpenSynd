@@ -133,9 +133,9 @@ fs_eng::FSColor AgentSelectorRenderer::dim_colour(IPAStim::IPAType type, const f
 void AgentSelectorRenderer::drawIPABar(size_t agent, const IPAStim &stim, const fs_eng::Palette &palette)
 {
     // Convert those percentages to pixels
-    int amount_x = (float)kIpaBarWidth * ((float)stim.amount()/100.0);
-    int effect_x = (float)kIpaBarWidth * ((float)stim.effect()/100.0);
-    int dependency_x = (float)kIpaBarWidth * ((float)stim.dependency()/100.0);
+    int amount_x = static_cast<int>( kIpaBarWidth * (stim.amount( ) / 100.0) );
+    int effect_x = static_cast<int>( kIpaBarWidth * (stim.effect( ) / 100.0) );
+    int dependency_x = static_cast<int>( kIpaBarWidth * (stim.dependency( ) / 100.0) );
 
     IPAStim::IPAType type = stim.type();
 
@@ -177,9 +177,9 @@ void AgentSelectorRenderer::drawSelectorForAgent(size_t agentSlot,
     // parity check
     int topX = (agentSlot & 0x01) * 64;
     // 2,3 should be drawn at (46 + 44 + 10)
-    int topY = (agentSlot >> 1) * (46 + 44 + 10);
-    int spriteSelected = 1772 + agentSlot;
-    int springUnselected = 1748 + (agentSlot > 1 ? agentSlot + 2 : agentSlot);
+    int topY = fs_utl::checkedNarrow<int>( (agentSlot >> 1) * (46 + 44 + 10) );
+    int spriteSelected = fs_utl::checkedNarrow<int>( 1772 + agentSlot );
+    int springUnselected = fs_utl::checkedNarrow<int>( 1748 + (agentSlot > 1 ? agentSlot + 2 : agentSlot) );
 
     // Draw the background of selector
     g_SpriteMgr.drawSprite(isSelected ? spriteSelected : springUnselected, {topX, topY});

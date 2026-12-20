@@ -1,7 +1,7 @@
 #include "fs-engine/gfx/environmentpalette.h"
 #include "sdl/system_sdl.h"
 #include "fs-engine/gfx/weather.h"
-#include "fs-engine/gfx/scenelighting.h"
+#include "fs-utils/debug/debug.h"
 #include "core/regionweather.h"
 #include <cstdio>
 #include <cstdlib>
@@ -176,7 +176,11 @@ void regionalWeather( )
     s.transition = 0;
     const auto cold = state.sample( s, 4, 1 );
     check( cold.snow == 0 && cold.snowCover == 0 && cold.tint[2] > cold.tint[0], "cold without snow" );
-
+    auto& c = DebugConsole::instance( );
+    c.environment.weatherEffects = 0;
+    c.execute( "env.original" );
+    check( !c.environment.weatherEffects, "console reset preserves weather OFF" );
+    c.environment = { };
 }
 
 // Check how the weather is sampled over simulation time.
@@ -472,12 +476,58 @@ void fields( )
 }
 
 // Validate the environment console commands.
+void console( )
+{
+    auto& c = fs_utl::DebugConsole::instance( );
+    check( c.environment.enabled && c.environment.sync && c.environment.cycle && c.environment.steps == 16 &&
+               !c.weatherStats,
+           "synchronized environment and no automatic weather panel by default" );
+    c.execute( "env.weather clear_sky" );
+    check( c.environment.enabled && c.environment.weather == fs_utl::Weather::Clear,
+           "clear sky console alias" );
+    c.execute( "env.weather foggy" );
+    c.execute( "env.hour 18.5" );
+    c.execute( "env.cycle 1" );
+    c.execute( "env.steps 8" );
+    check( c.environment.hour == 18.5 && c.environment.cycle && c.environment.steps == 8 && !c.weatherStats,
+           "weather console controls remain independent of statistics" );
+    c.execute( "env.hour nan" );
+    c.execute( "env.steps 0" );
+    c.execute( "env.day_seconds 0" );
+    c.execute( "env.weather invalid" );
+    check( c.environment.hour == 18.5 && c.environment.steps == 8 && c.environment.daySeconds == 240 &&
+               c.environment.weather == fs_utl::Weather::Foggy,
+           "invalid console values preserve settings" );
+    check( c.execute( "stat weather" ) == "stat weather on" && c.weatherStats,
+           "stat weather dispatches through the real stat command" );
+    check( c.execute( "stat weather" ) == "stat weather off" && !c.weatherStats,
+           "weather panel toggles independently" );
+    c.execute( "env.original" );
+    check( !c.environment.enabled && !c.environment.cycle && c.environment.steps == 16,
+           "original command restores environment defaults" );
+    c.execute( "env.sync 1" );
+    check( c.environment.sync && c.environment.cycle && c.environment.enabled,
+           "campaign sync command enables cycle" );
+    c.execute( "env.hour 9" );
+    check( !c.environment.sync, "manual hour leaves campaign sync" );
+    c.execute( "env.sync 1" );
+    c.execute( "env.day_seconds 600" );
+    check( c.environment.sync, "day duration preserves campaign sync" );
+    c.execute( "env.rain_density 600" );
+    c.execute( "env.splashes 0" );
+    c.execute( "env.clock 0" );
+    check( c.environment.rainDensity == 600 && !c.environment.splashes && !c.environment.clock,
+           "rain and HUD console toggles" );
+    c.execute( "env.original" );
+}
+
+// Return the fixture's SDL renderer.
 void renderer( )
 {
     Display display;
     display.open( );
     auto* renderer = display.renderer( );
-    auto& c = fs_eng::SceneLighting::instance( );
+    auto& c = fs_utl::DebugConsole::instance( );
     c.lights.shadows = 0;
     c.lights.ambient = 20;
     c.lights.color = -1;
@@ -532,7 +582,7 @@ int main( )
     regionalWeather( );
     sampledWeather( );
     fields( );
-
+    console( );
     renderer( );
     weatherPaletteTests( );
     std::puts( "Environment regression passed" );

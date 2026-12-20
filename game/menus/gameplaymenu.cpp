@@ -24,16 +24,18 @@
  * 
  */
 
+#include "fs-utils/debug/debug.h"
 #include "gameplaymenu.h"
-#include "core/regionweather.h"
-#include "fs-engine/gfx/scenelighting.h"
-#include <random>
-#include "fs-engine/appcontext.h"
-#include "menus/mapviewbounds.h"
+#include "version.h"
+#include "mapviewbounds.h"
+#include "fs-engine/events/default_events.h"
+#include "missionkeys.h"
 
 #include <cassert>
+#include <cmath>
 
 #include "fs-engine/gfx/animationmanager.h"
+#include "fs-engine/appcontext.h"
 #include "fs-engine/sound/musicmanager.h"
 #include "fs-engine/sound/soundmanager.h"
 #include "menus/gamemenuid.h"
@@ -43,8 +45,15 @@
 #include "fs-kernel/model/shot.h"
 #include "core/gamecontroller.h"
 #include "core/gamesession.h"
+#include "core/regionweather.h"
+#include "core/sessionconfig.h"
+#include "core/sessionstate.h"
+#include <random>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 
@@ -87,13 +96,6 @@ bool GameplayMenu::scrollOnX() {
     return previous.x != displayOriginPt_.x || previous.y != displayOriginPt_.y;
 }
 
-/*!
- * Scroll the map vertically.
- * Each map has a min and max value for the world origin coords and this
- * method moves that point between those limits. If scrolling hits the
- * map border, the scrolling is made along that border.
- * \return True is a scroll is made
- */
 bool GameplayMenu::scrollOnY() {
     const auto previous = displayOriginPt_;
     displayOriginPt_ =
@@ -155,24 +157,39 @@ void GameplayMenu::initWorldCoords()
  * Place to do some initializing.
  */
 bool GameplayMenu::handleBeforeShow() {
-    aimCursorLatched_ = false;
-    cameraZoom_ = {};
-    selectionBoxActive_ = selectionBoxPending_ = quietPause_ = false;
     mission_ = g_missionCtrl.mission();
-    auto& scene = fs_eng::SceneLighting::instance( );
-    static std::mt19937 weatherRandom( std::random_device{ }( ) );
-    scene.environment = { };
-    scene.previewTime = scene.previewWeather = 0;
-    scene.regionalWeather = region_weather::forMission( mission_->sourceMissionId,
-        g_Session.currentTime( ).currentDay( ), std::uniform_int_distribution<int>( 0, 9 )( weatherRandom ) )
-        .value_or( fs_utl::Weather::Original );
-    scene.environment.weather = scene.regionalWeather;
-    scene.environment.weatherEffects = g_Ctx.weatherEnabled( );
+    auto& tape = fs_utl::SessionTape::instance( );
+    if ( mission_->isTestLevel( ) )
+    {
+        tape.finish( );
+        tape.active = false;
+    }
+    registerSessionCommands( );
+    if ( !mission_->isTestLevel( ) )
+    {
+        // Presentation randomness must not consume the campaign simulation RNG.
+        static std::mt19937 weatherRandom( std::random_device{ }( ) );
+        auto time = g_Session.currentTime( );
+        auto& env = fs_utl::DebugConsole::instance( ).environment;
+        env.weatherEffects = g_Ctx.weatherEnabled( );
+        if ( g_Ctx.weatherEnabled( ) )
+        {
+            env.enabled = 1;
+        }
+        env.weather =
+            region_weather::forMission( mission_->sourceMissionId( ), time.currentDay( ),
+                                        std::uniform_int_distribution<uint32_t>( 0, 9 )( weatherRandom ) )
+                .value_or( fs_utl::Weather::Original );
+    }
+    regionalWeather_ = fs_utl::DebugConsole::instance( ).environment.weather;
     mission_->start(g_gameCtrl.weaponManager());
     // init selection to the first selectable agent
     selection_.setSquad(mission_->getSquad());
 
     // init menu internal state
+    panicGesture_ = { };
+    selectionBoxPending_ = selectionBoxActive_ = false;
+    stopShootingAfterTick_ = false;
     isButtonSelectAllPressed_ = false;
     initWorldCoords();
 
@@ -183,11 +200,13 @@ bool GameplayMenu::handleBeforeShow() {
     highlightLeaderMarker();
     updateMarkersPosition();
 
+    cameraZoom_ = { };
     // Init renderers
     map_renderer_.init(mission_, &selection_);
     mm_renderer_.init(mission_, mission_->getSquad()->hasScanner(), missionPalette_);
     centerMinimapOnLeader();
     isPlayerShooting_ = false;
+    aimCursorLatched_ = false;
 
     // Register event handlers
     handleAgentDied_ = EventManager::listen<fs_knl::AgentDiedEvent>(this, &GameplayMenu::onAgentDiedEvent);
@@ -199,6 +218,22 @@ bool GameplayMenu::handleBeforeShow() {
     g_MusicMgr.playSong(fs_eng::MusicManager::kMusicSongAssassinate, true);
     
     menu_manager_->resetSinceMouseDown();
+    fs_utl::SimulationTime::instance( ).resetFraction( );
+    tick_count_ = last_animate_tick_ = 0;
+    warningTimer_.reset( );
+    canPlayPoliceWarnSound_ = true;
+    if ( tape.active && !tape.playing )
+    {
+        tape.append( "initial",
+                     { mission_->sourceMissionId( ), mission_->sourcePaletteId( ),
+                       int64_t( sessionStateHash( mission_ ) ), int64_t( sessionMapHash( mission_ ) ) } );
+        std::ofstream manifest( tape.directory / "manifest.txt" );
+        manifest << "OpenSynd command session schema 1\nVersion " << FS_VERSION_STRING << "\nBuild " << __DATE__ << " "
+                 << __TIME__ << "\nMission " << mission_->sourceMissionId( ) << " palette "
+                 << mission_->sourcePaletteId( )
+                 << "\nRequires the same game data and compatible simulation code.\n"
+                 << fs_utl::DebugConsole::instance( ).configurationSnapshot( );
+    }
 
     return true;
 }
@@ -209,26 +244,113 @@ int qanim = 1959, qframe = 0;
 
 bool GameplayMenu::handleTick(uint32_t elapsed)
 {
-    bool change = false;
-    // Scroll the map
-    if (scroll_x_ != 0) {
-        change = scrollOnX();
-        scroll_x_ = 0;
-    }
-
-    if (scroll_y_ != 0) {
-        change = scrollOnY();
-        scroll_y_ = 0;
-    }
-
-    if (paused_)
+    if ( processSessionRequest( ) )
     {
-        if (change) handleMouseMotion({last_motion_x_, last_motion_y_}, 0);
         return true;
     }
-    g_System.advanceCursorTime( elapsed );
-    map_renderer_.advanceTime( elapsed );
+    if ( g_gameCtrl.hasTestLevelReload( ) )
+    {
+        handleLeave( );
+        g_gameCtrl.applyTestLevelReload( );
+        return handleBeforeShow( );
+    }
+    g_gameCtrl.updateTestLevelResetZone( );
+    const bool replay = fs_utl::SessionTape::instance( ).playing;
+    if ( paused_ || !g_System.acceptsCameraInput( ) || fs_utl::DebugConsole::instance( ).open )
+    {
+        panicGesture_ = { };
+        if ( !g_System.acceptsCameraInput( ) || fs_utl::DebugConsole::instance( ).open )
+        {
+            selectionBoxPending_ = selectionBoxActive_ = false;
+        }
+    }
+    else if ( !replay && panicGesture_.tick( elapsed ) == PanicGesture::Click )
+    {
+        dispatchPendingClick( );
+    }
+    if ( !mission_->isRunning( ) )
+    {
+        selectionBoxPending_ = selectionBoxActive_ = false;
+    }
+    Point2D direction = g_System.cameraPanDirection( );
+    Point2D mouse;
+    g_System.getMousePos( mouse );
+    // Presentation bars extend the edge zones; do not clamp shared mouse
+    // coordinates, as clicks in the bars must stay outside the game.
+    if ( g_System.acceptsCameraInput( ) && g_System.hasMouseFocus( ) &&
+         !fs_utl::DebugConsole::instance( ).open )
+    {
+        if ( !direction.x )
+        {
+            direction.x = mouse.x < 5 ? -1 : (mouse.x > fs_eng::kScreenWidth - 5 ? 1 : 0);
+        }
+        if ( !direction.y )
+        {
+            direction.y = mouse.y < 5 ? -1 : (mouse.y > fs_eng::kScreenHeight - 5 ? 1 : 0);
+        }
+    }
+    if ( fs_utl::DebugConsole::instance( ).open )
+    {
+        direction = { 0, 0 };
+    }
+    const Point2D movement = cameraPan_.step( direction, elapsed, g_Ctx.cameraSpeed( ) );
+    scroll_x_ = movement.x;
+    scroll_y_ = movement.y;
+    if ( scroll_x_ )
+    {
+        scrollOnX( );
+    }
+    if ( scroll_y_ )
+    {
+        scrollOnY( );
+    }
+    scroll_x_ = scroll_y_ = 0;
+    const auto refreshHover = [&]( )
+    {
+        if ( g_System.acceptsCameraInput( ) && !fs_utl::DebugConsole::instance( ).open )
+        {
+            handleMouseMotion( mouse, 0 );
+        }
+    };
+    if ( replay )
+    {
+        if ( (!paused_ || replayStepRequested_) && !fs_utl::DebugConsole::instance( ).open )
+        {
+            replaySessionTick( elapsed );
+        }
+        refreshHover( );
+        return true;
+    }
+    if ( paused_ )
+    {
+        refreshHover( );
+        return true;
+    }
+    // Only mission updates use scaled time; input, presentation and audio keep real time.
+    elapsed = fs_utl::SimulationTime::instance( ).advance( elapsed );
+    if ( elapsed == 0 )
+    {
+        refreshHover( );
+        return true;
+    }
+    auto& tape = fs_utl::SessionTape::instance( );
+    tape.append( "tick", { elapsed } );
+    tape.inTick = true;
+    advanceSessionSimulation( elapsed );
+    tape.inTick = false;
+    if ( tape.active && tape.error.empty( ) )
+    {
+        tape.append( "check", { int64_t( sessionStateHash( mission_ ) ) } );
+    }
+    refreshHover( );
+    return true;
+}
+
+// Advance one simulation tick with the recorded timing.
+void GameplayMenu::advanceSessionSimulation( uint32_t elapsed )
+{
     tick_count_ += elapsed;
+    map_renderer_.advanceTime( elapsed );
 
     if (mission_->isRunning()) {
         // Update stats
@@ -246,37 +368,57 @@ bool GameplayMenu::handleTick(uint32_t elapsed)
         last_animate_tick_ = tick_count_;
 
         mission_->handleTick(elapsed, diff);
+        if ( stopShootingAfterTick_ )
+        {
+            stopShootingEvent( );
+            stopShootingAfterTick_ = false;
+        }
 
         updateMarkersPosition();
     }
 
+    centerMinimapOnLeader( );
     mm_renderer_.handleTick(elapsed);
 
     updateIPALevelMeters(elapsed);
 
-    if (change) {
-        // force target to update
-        handleMouseMotion({last_motion_x_, last_motion_y_}, 0);
-    }
-
-    g_System.setTargetReadiness( g_Ctx.cooldownRing( ) && selection_.leader( ) ? selection_.leader( )->shotReadiness( ) : -1.0 );
     updateMissionHint(elapsed);
-
-    return true;
 }
 
 void GameplayMenu::handleRender() {
-    if ( g_System.beginMapView( 129 + cameraZoom_.width( ), cameraZoom_.height( ) ) )
+    fs_utl::Telemetry::instance( ).renderScene(
+        mission_->sourceMissionId( ), mission_->mapId( ), mission_->sourcePaletteId( ), displayOriginPt_.x,
+        displayOriginPt_.y, 129 + cameraZoom_.width( ), cameraZoom_.height( ), cameraZoom_.scale( ) );
+    if ( fs_utl::DebugConsole::instance( ).world )
     {
-        map_renderer_.render( displayOriginPt_, cameraZoom_ );
-        g_System.endMapView( cameraZoom_.scale( ) );
+        auto world = mission_->debugWorldSnapshot( );
+        world.name = "Unnamed map";
+        for ( int i = 0; i < 50; ++i )
+        {
+            const auto& block = g_Session.getBlock( i );
+            if ( block.mis_id == world.missionId )
+            {
+                world.name = getMessage( std::string( block.name ).substr( 1 ) );
+                break;
+            }
+        }
+        fs_utl::Telemetry::instance( ).world( std::move( world ) );
     }
-    else
+
+    fs_utl::Telemetry::instance( ).mission( mission_->numPeds( ), mission_->numVehicles( ),
+                                            mission_->numProjectiles( ) );
     {
-        cameraZoom_.change( 0, {384, 200}, displayOriginPt_, true );
-        map_renderer_.render( displayOriginPt_, cameraZoom_ );
+        fs_utl::DebugScope scope( fs_utl::Metric::MapDraw );
+        Point2D mapMouse;
+        g_System.getMousePos( mapMouse );
+        if ( g_System.beginMapView( 129 + cameraZoom_.width( ), cameraZoom_.height( ),
+                                    cameraZoom_.scale( ) ) )
+        {
+            map_renderer_.render( displayOriginPt_, cameraZoom_, mapMouse );
+            g_System.endMapView( );
+            drawVehicleOccupancy( );
+        }
     }
-    drawVehicleOccupancy( );
     if ( selectionBoxActive_ )
     {
         const int left = (std::min)( selectionBoxStart_.x, selectionBoxEnd_.x );
@@ -285,28 +427,35 @@ void GameplayMenu::handleRender() {
                            std::abs( selectionBoxEnd_.y - selectionBoxStart_.y ) + 1,
                            menu_manager_->kMenuColorYellow );
     }
-
+    fs_utl::DebugScope hud( fs_utl::Metric::HudDraw );
     g_System.drawRect({0,0}, 129, fs_eng::kScreenHeight, menu_manager_->kMenuColorBlack);
     agt_sel_renderer_.render(selection_, mission_->getSquad(), missionPalette_);
     drawSelectAllButton();
     drawMissionHint();
     drawWeaponSelectors();
     mm_renderer_.render(missionPalette_);
-    const auto& scene = fs_eng::SceneLighting::instance( );
-    const double hour = scene.previewTime ? scene.environment.hour : map_renderer_.campaignTime( ).fractionalHour( );
-    const int minutes = static_cast<int>( hour * 60 ) % (24 * 60);
-    std::string clock = std::format( "{:02}:{:02}", minutes / 60, minutes % 60 );
-    if ( scene.previewTime || scene.previewWeather )
+    if ( fs_utl::DebugConsole::instance( ).environment.clock )
     {
-        clock += " PREVIEW";
+        auto label = map_renderer_.campaignTime( ).hudText( );
+        if ( previewTime_ )
+        {
+            const auto hour = int( fs_utl::DebugConsole::instance( ).environment.hour );
+            label = std::format( "{:02}:00", hour );
+        }
+        if ( previewTime_ || previewWeather_ )
+        {
+            label += " PREVIEW";
+        }
+        auto* font = getMenuFont( fs_eng::FontManager::SIZE_2 );
+        const int width = font->textWidth( label.c_str( ) );
+        const int height = font->textHeight( );
+        g_System.drawFillRect( { 640 - width - 12, 4 }, width + 8, height + 6,
+                               menu_manager_->kMenuColorBlack );
+        font->drawText( 640 - width - 8, 7, label.c_str( ), true );
     }
-    auto* clockFont = getMenuFont( fs_eng::FontManager::SIZE_2 );
-    const int clockWidth = clockFont->textWidth( clock.c_str( ) );
-    g_System.drawFillRect( { 628 - clockWidth, 4 }, clockWidth + 8, clockFont->textHeight( ) + 6,
-                           menu_manager_->kMenuColorBlack );
-    clockFont->drawText( 632 - clockWidth, 7, clock.c_str( ), true );
 
-    if (paused_ && !quietPause_) {
+    if ( paused_ && showPausePanel_ )
+    {
         drawPausePanel();
     }
 
@@ -371,6 +520,16 @@ void GameplayMenu::handleRender() {
 
 void GameplayMenu::handleLeave()
 {
+    auto& tape = fs_utl::SessionTape::instance( );
+    if ( !tape.playing )
+    {
+        tape.finish( );
+        tape.active = false;
+    }
+    for ( const auto* name : { "debug.record", "debug.replay", "debug.replay.speed" } )
+    {
+        fs_utl::DebugConsole::instance( ).unregisterCommand( name );
+    }
     g_System.setTargetReadiness( -1 );
     g_MusicMgr.stopCurrentSong();
 
@@ -380,10 +539,30 @@ void GameplayMenu::handleLeave()
     EventManager::remove_listener(handleAgentWarned_);
     EventManager::remove_listener(handleMissionEnded_);
 
-    inspectedVehicles_.clear( );
-    vehicleInspectionRefresh_ = {};
+    selectionBoxPending_ = selectionBoxActive_ = false;
+    panicGesture_ = { };
     selection_.clear();
+    inspectedVehicles_.clear( );
+    vehicleInspectionRefresh_ = { };
+    fs_utl::Telemetry::instance( ).clearWorld( );
+    auto& env = fs_utl::DebugConsole::instance( ).environment;
+    if ( previewTime_ )
+    {
+        env.sync = beforePreview_.sync;
+        env.cycle = beforePreview_.cycle;
+        env.hour = beforePreview_.hour;
+        ++env.clockRevision;
+        previewTime_ = 0;
+    }
+    if ( previewWeather_ )
+    {
+        env.weather = regionalWeather_;
+        previewWeather_ = 0;
+    }
+    // A queued capture belongs to this mission, never a later mission/menu.
+    fs_utl::DebugConsole::instance( ).execute( "debug.capture cancel" );
 
+    fs_utl::SimulationTime::instance( ).resetFraction( );
     tick_count_ = 0;
     last_animate_tick_ = 0;
     last_motion_x_ = 320;
@@ -395,7 +574,21 @@ void GameplayMenu::handleLeave()
     scroll_x_ = 0;
     scroll_y_ = 0;
     paused_ = false;
+    showPausePanel_ = false;
     ipa_chng_.ipa_chng = -1;
+}
+
+// Handle wheel input at the supplied pointer position.
+void GameplayMenu::mouseWheelEvent( Point2D point, int steps )
+{
+    if ( point.x < 129 || point.x >= 640 || point.y < 0 || point.y >= 400 || ipa_chng_.ipa_chng != -1 )
+    {
+        return;
+    }
+    selectionBoxPending_ = selectionBoxActive_ = false;
+    panicGesture_ = { };
+    cameraZoom_.change( steps, point, displayOriginPt_ );
+    handleMouseMotion( point, 0 );
 }
 
 void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t state) {
@@ -404,13 +597,13 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
     last_motion_y_ = point.y;
     // locking mouse motion on ipa change until mouseup is recieved
     if (ipa_chng_.ipa_chng != -1 && menu_manager_->isMouseDragged()) {
-        fs_knl::PedInstance *p = mission_->getSquad()->member(ipa_chng_.agent_used);
-        if (p && p->isAlive()) {
+        fs_knl::PedInstance* p = mission_->getSquad( )->member( ipa_chng_.agent_used );
+        if ( p && p->isAlive( ) )
+        {
             uint8_t percent = agt_sel_renderer_.getPercentageAnyX(
                 ipa_chng_.agent_used, point.x);
 
-            setIPAFromAgent(ipa_chng_.agent_used,
-                (IPAStim::IPAType)ipa_chng_.ipa_chng,percent);
+            setIPAFromAgent( ipa_chng_.agent_used, ( IPAStim::IPAType )ipa_chng_.ipa_chng, percent );
             return;
         } else
             ipa_chng_.ipa_chng = -1;
@@ -428,11 +621,14 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
         scroll_y_ = SCROLL_STEP;
     }
 
+    const bool inMap = point.x >= 129 && point.x < 640 && point.y >= 0 && point.y < 400;
+    const auto mapPoint =
+        cameraZoom_.mapPoint( point, displayOriginPt_, fs_utl::DebugConsole::instance( ).zoomStable != 0 );
     bool inrange = false;
     target_ = NULL;
 
-    if (point.x > 128) {
-        point = cameraZoom_.mapPoint( point, displayOriginPt_ );
+    if ( inMap )
+    {
         for (size_t i = mission_->getSquad()->size(); mission_ && i < mission_->numPeds(); ++i) {
             fs_knl::PedInstance *p = mission_->ped(i);
             if (p->isAlive() && p->isDrawable()) {
@@ -442,8 +638,9 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
                 int py = scPt.y - (1 + p->tileZ()) * fs_eng::Tile::kTileHeight/3
                     - (p->offZ() * fs_eng::Tile::kTileHeight/3) / 128;
 
-                if (point.x - 129 + displayOriginPt_.x >= px && point.y + displayOriginPt_.y >= py &&
-                    point.x - 129 + displayOriginPt_.x < px + 21 && point.y + displayOriginPt_.y < py + 34)
+                if ( mapPoint.x - 129 + displayOriginPt_.x >= px && mapPoint.y + displayOriginPt_.y >= py &&
+                     mapPoint.x - 129 + displayOriginPt_.x < px + 21 &&
+                     mapPoint.y + displayOriginPt_.y < py + 34 )
                 {
                     // mouse pointer is on the object, so it's the new target
                     target_ = p;
@@ -462,8 +659,9 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
                 int px = scPt.x - 20;
                 int py = scPt.y - 10 - v->tileZ() * fs_eng::Tile::kTileHeight/3;
 
-                if (point.x - 129 + displayOriginPt_.x >= px && point.y + displayOriginPt_.y >= py &&
-                    point.x - 129 + displayOriginPt_.x < px + 40 && point.y + displayOriginPt_.y < py + 32)
+                if ( mapPoint.x - 129 + displayOriginPt_.x >= px && mapPoint.y + displayOriginPt_.y >= py &&
+                     mapPoint.x - 129 + displayOriginPt_.x < px + 40 &&
+                     mapPoint.y + displayOriginPt_.y < py + 32 )
                 {
                     target_ = v;
                     inrange = selection_.isTargetInRange(mission_, target_);
@@ -482,8 +680,9 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
                 int py = scPt.y + 4 - w->tileZ() * fs_eng::Tile::kTileHeight/3
                     - (w->offZ() * fs_eng::Tile::kTileHeight/3) / 128;
 
-                if (point.x - 129 + displayOriginPt_.x >= px && point.y + displayOriginPt_.y >= py &&
-                    point.x - 129 + displayOriginPt_.x < px + 20 && point.y + displayOriginPt_.y < py + 15)
+                if ( mapPoint.x - 129 + displayOriginPt_.x >= px && mapPoint.y + displayOriginPt_.y >= py &&
+                     mapPoint.x - 129 + displayOriginPt_.x < px + 20 &&
+                     mapPoint.y + displayOriginPt_.y < py + 15 )
                 {
                     target_ = w;
                     break;
@@ -514,14 +713,28 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
 #endif
     }
 
-    if ( g_Ctx.aimCursor( ) && last_motion_x_ >= 129 && (aimCursorLatched_ || isPlayerShooting_) )
+    g_System.setTargetReadiness(
+        g_Ctx.cooldownRing( ) && selection_.leader( ) ? selection_.leader( )->shotReadiness( ) : -1.0 );
+    if ( !g_Ctx.aimCursor( ) )
     {
-        if ( inrange ) g_System.useTargetRedCursor( );
-        else g_System.useTargetCursor( );
+        aimCursorLatched_ = false;
     }
-    else if (target_) {
-        if (target_->is(fs_knl::MapObject::kNaturePed) ||
-            target_->is(fs_knl::MapObject::kNatureVehicle)) {
+    if ( g_Ctx.aimCursor( ) && inMap && (aimCursorLatched_ || isPlayerShooting_) )
+    {
+        if ( inrange )
+        {
+            g_System.useTargetRedCursor( );
+        }
+        else
+        {
+            g_System.useTargetCursor( );
+        }
+    }
+    else if ( target_ )
+    {
+        if ( !g_Ctx.aimCursor( ) && (target_->is( fs_knl::MapObject::kNaturePed ) ||
+                                      target_->is( fs_knl::MapObject::kNatureVehicle )) )
+        {
             if (inrange)
                 g_System.useTargetRedCursor();
             else
@@ -529,25 +742,35 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
         } else if (target_->is(fs_knl::MapObject::kNatureWeapon)) {
             g_System.usePickupCursor();
         }
-    } else if (point.x > 128) {
+        else
+        {
+            g_System.usePointerCursor( );
+        }
+    }
+    else if ( inMap )
+    {
             g_System.usePointerCursor();
     } else {
             g_System.usePointerYellowCursor();
     }
 
-    if (point.x < 129 && isPlayerShooting_) {
+    if ( !inMap && isPlayerShooting_ && !fs_utl::SessionTape::instance( ).playing )
+    {
         stopShootingEvent();
     }
 
-    if (isPlayerShooting_) {
+    if ( isPlayerShooting_ && !fs_utl::SessionTape::instance( ).playing )
+    {
         // update direction for each shooting player
         fs_knl::WorldPoint aimedAtLocW;
-        if (getAimedAt(last_motion_x_, last_motion_y_, &aimedAtLocW)) {
+        if (getAimedAt(point.x, point.y, &aimedAtLocW)) {
             for (SquadSelection::Iterator it = selection_.begin(); it != selection_.end(); ++it) {
                 fs_knl::PedInstance *pAgent = *it;
                 if (pAgent->isUsingWeapon()) {
                     // If ped is currently shooting
                     // then update the action with new shooting target
+                    auto sessionCommand = selection_.recordCommand(
+                        "aim", { pAgent->id( ), aimedAtLocW.x, aimedAtLocW.y, aimedAtLocW.z } );
                     pAgent->updateShootingTarget(aimedAtLocW);
                 }
             }
@@ -557,16 +780,87 @@ void GameplayMenu::handleMouseMotion(Point2D point, [[maybe_unused]] uint32_t st
 
 bool GameplayMenu::handleMouseDown(Point2D point, int button)
 {
-    if ( button == kMouseLeftButton && point.x >= 129 && point.x < 640 && point.y >= 0 && point.y < 400 && mission_->isRunning( ) )
+    if ( fs_utl::SessionTape::instance( ).playing )
+    {
+        return true;
+    }
+    if ( button == kMouseLeftButton && g_Ctx.rtsSelection( ) && mission_->isRunning( ) && point.x >= 129 &&
+         point.x < 640 && point.y >= 0 && point.y < 400 && !isPlayerShooting_ && !panicGesture_.active( ) )
     {
         selectionBoxPending_ = true;
         selectionBoxActive_ = false;
         selectionBoxAdd_ = g_System.isKeyModStatePressed( fs_eng::KMD_CTRL );
         selectionBoxStart_ = selectionBoxEnd_ = point;
+        pendingClickPoint_ = point;
+    }
+    if ( paused_ )
+    {
         return true;
     }
-    if (paused_)
+    if ( button == kMouseRightButton )
+    {
+        if ( stopShootingAfterTick_ )
+        {
+            auto sessionCommand = selection_.recordCommand( "release_cancel" );
+        }
+        stopShootingAfterTick_ = false;
+    }
+
+    if ( button == kMouseLeftButton || button == kMouseRightButton )
+    {
+        const auto result = panicGesture_.press( button );
+        if ( result == PanicGesture::Panic )
+        {
+            selectionBoxPending_ = selectionBoxActive_ = false;
+            enterPanicMode( point );
+            ipa_chng_.ipa_chng = -1;
+        }
+        else if ( !panicGesture_.active( ) )
+        {
+            pendingClickPoint_ = point;
+        }
         return true;
+    }
+    return dispatchMouseDown( point, button );
+}
+
+// Apply the panic gesture to the selected agents.
+void GameplayMenu::enterPanicMode( Point2D point )
+{
+    if ( !mission_->isRunning( ) )
+    {
+        return;
+    }
+    stopShootingEvent( );
+    selection_.preparePanicWeapons( );
+    LOG( Log::k_FLG_GAME, "GameplayMenu", "enterPanicMode",
+         ("Panic: selected=%zu, aim=(%d,%d)", selection_.size( ), point.x, point.y) )
+    fs_knl::WorldPoint aim;
+    if ( point.x >= 129 && getAimedAt( point.x, point.y, &aim ) )
+    {
+        for ( auto it = selection_.begin( ); it != selection_.end( ); ++it )
+        {
+            auto* ped = *it;
+            auto* weapon = ped->selectedWeapon( );
+            if ( ped->isAlive( ) && weapon && weapon->canShoot( ) )
+            {
+                auto sessionCommand =
+                    selection_.recordCommand( "panic_shoot", { ped->id( ), aim.x, aim.y, aim.z } );
+                ped->addActionShootAt( aim );
+            }
+        }
+        isPlayerShooting_ = true;
+        aimCursorLatched_ = g_Ctx.aimCursor( );
+    }
+}
+
+// Translate a mouse press into a mission command.
+bool GameplayMenu::dispatchMouseDown( Point2D point, int button )
+{
+    if ( paused_ || !mission_->isRunning( ) )
+    {
+        return true;
+    }
 
     if (point.x < 129) {
         // Is control button pressed
@@ -583,9 +877,9 @@ bool GameplayMenu::handleMouseDown(Point2D point, int button)
                 selectAgent(selEvt.agentSlot, ctrl);
                 break;
             case SelectorEvent::kSelectIpa:
-                ipa_chng_.ipa_chng = selEvt.IpaType;
+                ipa_chng_.ipa_chng = static_cast<int8_t>( selEvt.IpaType );
                 ipa_chng_.agent_used = selEvt.agentSlot;
-                setIPAFromAgent(selEvt.agentSlot, selEvt.IpaType, selEvt.percentage);
+                setIPAFromAgent( selEvt.agentSlot, selEvt.IpaType, selEvt.percentage );
                 break;
             case SelectorEvent::kNone:
                 break;
@@ -627,14 +921,17 @@ void GameplayMenu::handleClickOnWeaponSelector(Point2D point, int button) {
                 handleWeaponSelection(w_num, is_ctrl);
             } else {
                 // Button 3 : drop weapon from selected agent inventory
+                auto sessionCommand = selection_.recordCommand( "drop", { w_num, is_ctrl } );
                 pLeader->addActionPutdown(w_num, is_ctrl);
             }
         }
     }
 }
 
-void GameplayMenu::setIPAFromAgent(size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage) {
-    selection_.setIPAFromAgent(slot,ipa_type,percentage);
+// Apply the requested IPA percentage to the specified squad slot or its selected group.
+void GameplayMenu::setIPAFromAgent( size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage )
+{
+    selection_.setIPAFromAgent( slot, ipa_type, percentage );
 }
 
 void GameplayMenu::updateIPALevelMeters(uint32_t elapsed) {
@@ -649,9 +946,10 @@ void GameplayMenu::updateIPALevelMeters(uint32_t elapsed) {
  * @param button The mouse button he clicked
  */
 void GameplayMenu::handleClickOnMap(Point2D point, int button) {
-    const auto mapPoint = cameraZoom_.mapPoint( point, displayOriginPt_ );
-    fs_knl::TilePoint mapPt = mission_->get_map()->screenToTilePoint(displayOriginPt_.x + mapPoint.x - 129,
-                    displayOriginPt_.y + mapPoint.y);
+    const auto mapPoint =
+        cameraZoom_.mapPoint( point, displayOriginPt_, fs_utl::DebugConsole::instance( ).zoomStable != 0 );
+    fs_knl::TilePoint mapPt = mission_->get_map( )->screenToTilePoint( displayOriginPt_.x + mapPoint.x - 129,
+                                                                       displayOriginPt_.y + mapPoint.y );
 #ifdef _DEBUG
     if (g_System.isKeyModStatePressed(fs_eng::KMD_ALT)) {
         printf("Tile x:%d, y:%d, z:%d, ox:%d, oy:%d\n",
@@ -700,18 +998,18 @@ void GameplayMenu::handleClickOnMap(Point2D point, int button) {
             }
         }
     } else if (button == kMouseRightButton) {
-        auto *leader=selection_.leader();
-        if (auto *car=dynamic_cast<fs_knl::GenericCar *>(target_); car && leader &&
-            (!leader->selectedWeapon() || !leader->selectedWeapon()->canShoot())) {
-            selection_.hijackVehicle(car);
+        auto* leader = selection_.leader( );
+        if ( auto* car = dynamic_cast<fs_knl::GenericCar*>( target_ );
+             car && leader && (!leader->selectedWeapon( ) || !leader->selectedWeapon( )->canShoot( )) )
+        {
+            selection_.hijackVehicle( car );
             return;
         }
         fs_knl::WorldPoint aimedAtLocW;
         if (getAimedAt(point.x, point.y, &aimedAtLocW)) {
-            aimCursorLatched_ = g_Ctx.aimCursor( );
             isPlayerShooting_ = true;
+            aimCursorLatched_ = g_Ctx.aimCursor( );
             selection_.shootAt(aimedAtLocW);
-            handleMouseMotion( point, 0 );
         }
     }
 }
@@ -724,17 +1022,20 @@ void GameplayMenu::handleClickOnMap(Point2D point, int button) {
 void GameplayMenu::handleClickOnMinimap(Point2D point) {
     // convert minimap coordinate in map coordinate
     fs_knl::TilePoint pt = mm_renderer_.minimapToMapPoint(point.add(-kMiniMapScreenPos.x, -kMiniMapScreenPos.y));
+    // The last visible pixel can extend past the last tile at a map edge.
+    if ( pt.tx < 0 || pt.ty < 0 || pt.tx >= mission_->mmax_x_ || pt.ty >= mission_->mmax_y_ )
+    {
+        return;
+    }
     // As minimap is flat, we can't see the height. So take the Z coordinate
     // of the leader as a reference
-    if ( !selection_.leader( ) || pt.tx < 0 || pt.ty < 0 || pt.tx >= mission_->mmax_x_ || pt.ty >= mission_->mmax_y_ )
-        return;
     pt.tz = selection_.leader()->tileZ();
     const auto requested = pt;
     if (mission_->getWalkableClosestByZ(pt))
     {
         // Destination is walkable so go
         aimCursorLatched_ = false;
-        selection_.moveTo( pt, false, mission_ );
+        selection_.moveTo( pt, false, true );
     }
     else if ( selection_.moveVehiclesTo( requested, false, true ) )
     {
@@ -752,6 +1053,8 @@ void GameplayMenu::handleClickOnMinimap(Point2D point) {
  * \return True if location has been set.
  */
 bool GameplayMenu::getAimedAt(int x, int y, fs_knl::WorldPoint *pLocWToSet) {
+    const auto mapPoint =
+        cameraZoom_.mapPoint( { x, y }, displayOriginPt_, fs_utl::DebugConsole::instance( ).zoomStable != 0 );
     bool locationSet = false;
 
     if (target_) {
@@ -762,9 +1065,8 @@ bool GameplayMenu::getAimedAt(int x, int y, fs_knl::WorldPoint *pLocWToSet) {
         locationSet = true;
     } else {
         // Player is shooting on the ground
-        const auto mapPoint = cameraZoom_.mapPoint( {x,y}, displayOriginPt_ );
-        fs_knl::TilePoint mapLocT = mission_->get_map()->screenToTilePoint(displayOriginPt_.x + mapPoint.x - 129,
-                    displayOriginPt_.y + mapPoint.y);
+        fs_knl::TilePoint mapLocT = mission_->get_map( )->screenToTilePoint(
+            displayOriginPt_.x + mapPoint.x - 129, displayOriginPt_.y + mapPoint.y );
         mapLocT.tz = 0;
         if (mission_->getShootableTile(&mapLocT)) {
             locationSet = true;
@@ -780,6 +1082,7 @@ bool GameplayMenu::getAimedAt(int x, int y, fs_knl::WorldPoint *pLocWToSet) {
  */
 void GameplayMenu::stopShootingEvent()
 {
+    auto sessionCommand = selection_.recordCommand( "stop" );
     isPlayerShooting_ = false;
     for (SquadSelection::Iterator it = selection_.begin(); it != selection_.end(); ++it) {
         fs_knl::PedInstance *pAgent = *it;
@@ -791,35 +1094,183 @@ void GameplayMenu::stopShootingEvent()
 
 void GameplayMenu::handleMouseUp([[maybe_unused]] Point2D point, int button)
 {
+    if ( fs_utl::SessionTape::instance( ).playing )
+    {
+        return;
+    }
+    updateSelectionBox( point );
+    const auto result = panicGesture_.release( button );
     if ( button == kMouseLeftButton && selectionBoxPending_ )
     {
-        updateSelectionBox( point );
         if ( selectionBoxActive_ )
+        {
             selectAgentsInBox( );
+        }
         else if ( !paused_ && point.x >= 129 && point.x < 640 && point.y >= 0 && point.y < 400 )
         {
-            handleMouseMotion( point, 0 );
-            handleClickOnMap( point, button );
+            dispatchMouseDown( pendingClickPoint_, button );
         }
         selectionBoxPending_ = selectionBoxActive_ = false;
+        panicGesture_.takeClick( );
+    }
+    else if ( result == PanicGesture::Click && !paused_ )
+    {
+        dispatchPendingClick( );
     }
     ipa_chng_.ipa_chng = -1;
 
     if (button == kMouseRightButton && isPlayerShooting_) {
         stopShootingEvent();
+        // A short click may release before AutomaticShootAction starts.
+        stopShootingAfterTick_ = true;
+        auto sessionCommand = selection_.recordCommand( "release" );
     }
 
 }
 
-bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
-    bool consumed = true;
+// Deliver a deferred click once the gesture window closes.
+void GameplayMenu::dispatchPendingClick( )
+{
+    const int button = panicGesture_.takeClick( );
+    if ( button == kMouseLeftButton && selectionBoxPending_ )
+    {
+        return;
+    }
+    dispatchMouseDown( pendingClickPoint_, button );
+}
 
-    // Pause/unpause game
-    if (key.keyCode == fs_eng::kKeyCode_P || (key.keyCode == fs_eng::kKeyCode_Space && mission_->isRunning())) {
-        quietPause_ = key.keyCode == fs_eng::kKeyCode_Space;
+// Update the rectangle used for drag selection.
+void GameplayMenu::updateSelectionBox( Point2D point )
+{
+    if ( !selectionBoxPending_ )
+    {
+        return;
+    }
+    selectionBoxEnd_ = { std::clamp( point.x, 129, 639 ), std::clamp( point.y, 0, 399 ) };
+    if ( std::abs( selectionBoxEnd_.x - selectionBoxStart_.x ) >= 5 ||
+         std::abs( selectionBoxEnd_.y - selectionBoxStart_.y ) >= 5 )
+    {
+        selectionBoxActive_ = true;
+    }
+}
+
+// Apply the drag rectangle to squad selection.
+void GameplayMenu::selectAgentsInBox( )
+{
+    if ( !mission_->isRunning( ) )
+    {
+        return;
+    }
+    const auto shown = fs_utl::DebugConsole::instance( ).zoomStable
+                           ? cameraZoom_.renderOrigin( displayOriginPt_ )
+                           : displayOriginPt_;
+    const int left = (std::min)( selectionBoxStart_.x, selectionBoxEnd_.x );
+    const int right = (std::max)( selectionBoxStart_.x, selectionBoxEnd_.x );
+    const int top = (std::min)( selectionBoxStart_.y, selectionBoxEnd_.y );
+    const int bottom = (std::max)( selectionBoxStart_.y, selectionBoxEnd_.y );
+    bool first = !selectionBoxAdd_;
+    bool changed = false;
+    for ( size_t i = 0; i < fs_knl::Squad::kMaxSlot; ++i )
+    {
+        auto* ped = mission_->getSquad( )->member( i );
+        if ( !ped || !ped->isAlive( ) || !ped->isDrawable( ) || ped->inVehicle( ) )
+        {
+            continue;
+        }
+        Point2D p;
+        mission_->get_map( )->tileToScreenPoint( ped->position( ), &p );
+        // Centre of the same 21x34 hit area used by map hover, with height/oz.
+        p.y -= (1 + ped->tileZ( )) * fs_eng::Tile::kTileHeight / 3 +
+               (ped->offZ( ) * fs_eng::Tile::kTileHeight / 3) / 128;
+        const double x = 129 + (p.x-shown.x) * cameraZoom_.scale( );
+        const double y = (p.y + 16 - shown.y) * cameraZoom_.scale( );
+        if ( x < left || x > right || y < top || y > bottom )
+        {
+            continue;
+        }
+        if ( first )
+        {
+            stopShootingEvent( );
+            changed |= selection_.selectAgent( i, false );
+            first = false;
+        }
+        else if ( !selection_.isAgentSelected( i ) )
+        {
+            changed |= selection_.selectAgent( i, true );
+        }
+    }
+    if ( changed )
+    {
+        updateSelectAll( );
+        centerMinimapOnLeader( );
+        if ( mission_->numSfxObjects( ) >= 8 )
+        {
+            highlightLeaderMarker( );
+        }
+        g_SoundMgr.play( fs_eng::SPEECH_SELECTED );
+    }
+}
+
+bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
+    if ( selectionBoxPending_ &&
+         (key.keyCode == fs_eng::kKeyCode_Escape || key.keyCode == fs_eng::kKeyCode_Home) )
+    {
+        selectionBoxPending_ = selectionBoxActive_ = false;
+        panicGesture_ = { };
+        if ( key.keyCode == fs_eng::kKeyCode_Escape )
+        {
+            return true;
+        }
+    }
+    if ( key.keyCode == fs_eng::kKeyCode_Home )
+    {
+        Point2D anchor;
+        g_System.getMousePos( anchor );
+        if ( anchor.x < 129 || anchor.x >= 640 || anchor.y < 0 || anchor.y >= 400 )
+        {
+            anchor = { 384, 200 };
+        }
+        cameraZoom_.change( 0, anchor, displayOriginPt_, true );
+        cameraPan_ = { };
+        handleMouseMotion( { last_motion_x_, last_motion_y_ }, 0 );
+        return true;
+    }
+    bool consumed = true;
+    if ( mission_->isTestLevel( ) && key.keyCode == fs_eng::kKeyCode_Escape )
+    {
+        EventManager::fire<QuitEvent>( );
+        return true;
+    }
+    if ( mission_->isTestLevel( ) && !mission_->isRunning( ) && key.keyCode == fs_eng::kKeyCode_Space )
+    {
+        g_gameCtrl.testLevelCommand( "test.reset", { } );
+        return true;
+    }
+
+    const bool shift = g_System.isKeyModStatePressed( fs_eng::KMD_SHIFT );
+    if ( !shift && key.keyCode == fs_eng::kKeyCode_F1 )
+    {
+        g_SoundMgr.toggleSound( );
+        return true;
+    }
+    if ( !shift && key.keyCode == fs_eng::kKeyCode_F2 )
+    {
+        g_MusicMgr.toggleMusic( );
+        return true;
+    }
+
+    // Space toggles pause while running; after the result it still opens debrief.
+    if ( key.keyCode == fs_eng::kKeyCode_P ||
+         (key.keyCode == fs_eng::kKeyCode_Space && mission_->isRunning( )) )
+    {
         paused_ = !paused_;
+        showPausePanel_ = paused_ && key.keyCode == fs_eng::kKeyCode_P;
+        Log::write( "INFO", "Game", paused_ ? "Game paused" : "Game resumed" );
         if (paused_) {
-            stopShootingEvent();
+            if ( !fs_utl::SessionTape::instance( ).playing )
+            {
+                stopShootingEvent( );
+            }
             g_MusicMgr.pause();
         } else {
             g_MusicMgr.resume();
@@ -830,35 +1281,53 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
     if ( key.keyCode == fs_eng::kKeyCode_F )
     {
         centerCameraOnSelection( );
-        handleMouseMotion( {last_motion_x_, last_motion_y_}, 0 );
         return true;
     }
-    if ( key.keyCode == fs_eng::kKeyCode_T )
-    {
-        auto& scene = fs_eng::SceneLighting::instance( );
-        constexpr double hours[]{ 0, 12, 19, 0 };
-        scene.previewTime = (scene.previewTime + 1) % 4;
-        scene.environment.sync = scene.environment.cycle = scene.previewTime == 0;
-        scene.environment.hour = hours[scene.previewTime];
-        ++scene.environment.clockRevision;
-        return true;
-    }
-    if ( key.keyCode == fs_eng::kKeyCode_W && g_Ctx.weatherEnabled( ) )
-    {
-        auto& scene = fs_eng::SceneLighting::instance( );
-        scene.previewWeather = (scene.previewWeather + 1) % 3;
-        const fs_utl::Weather choices[]{ scene.regionalWeather, fs_utl::Weather::Clear, fs_utl::Weather::Rainy };
-        scene.environment.weather = choices[scene.previewWeather];
-        return true;
-    }
+
     if ( key.keyCode == fs_eng::kKeyCode_Home )
     {
         Point2D anchor{last_motion_x_, last_motion_y_};
         if ( anchor.x < 129 || anchor.x >= 640 || anchor.y < 0 || anchor.y >= 400 )
             anchor = {384, 200};
+        panicGesture_ = { };
         cameraZoom_.change( 0, anchor, displayOriginPt_, true );
         selectionBoxActive_ = selectionBoxPending_ = false;
         handleMouseMotion( anchor, 0 );
+        return true;
+    }
+    if ( key.keyCode == fs_eng::kKeyCode_T )
+    {
+        auto& env = fs_utl::DebugConsole::instance( ).environment;
+        if ( !previewTime_ )
+        {
+            beforePreview_ = env;
+        }
+        constexpr double hours[]{ 0, 12, 19, 0 };
+        previewTime_ = (previewTime_ + 1) % 4;
+        env.sync = previewTime_ ? 0 : beforePreview_.sync;
+        env.cycle = previewTime_ ? 0 : beforePreview_.cycle;
+        env.hour = previewTime_ ? hours[previewTime_] : beforePreview_.hour;
+        ++env.clockRevision;
+        return true;
+    }
+    if ( key.keyCode == fs_eng::kKeyCode_W && g_Ctx.weatherEnabled( ) )
+    {
+        auto& env = fs_utl::DebugConsole::instance( ).environment;
+        if ( !previewWeather_ )
+        {
+            regionalWeather_ = env.weather;
+        }
+        previewWeather_ = (previewWeather_ + 1) % 3;
+        const fs_utl::Weather choices[]{ regionalWeather_, fs_utl::Weather::Clear, fs_utl::Weather::Rainy };
+        env.weather = choices[previewWeather_];
+        return true;
+    }
+    if ( fs_utl::SessionTape::instance( ).playing )
+    {
+        if ( key.keyCode == fs_eng::kKeyCode_Escape )
+        {
+            stopReplayRequested_ = true;
+        }
         return true;
     }
     if (paused_)
@@ -922,20 +1391,27 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
 
 #ifdef _DEBUG
     else if (key.keyCode == fs_eng::kKeyCode_F11) {
+        auto sessionCommand =
+            selection_.recordCommand( "end", { int( fs_knl::Mission::kMissionStatusCompleted ) } );
         mission_->endWithStatus(fs_knl::Mission::kMissionStatusCompleted);
         return true;
     } else if (key.keyCode == fs_eng::kKeyCode_F12) {
+        auto sessionCommand =
+            selection_.recordCommand( "end", { int( fs_knl::Mission::kMissionStatusFailed ) } );
         mission_->endWithStatus(fs_knl::Mission::kMissionStatusFailed);
         return true;
     }
 #endif
-    else if (key.keyCode >= fs_eng::kKeyCode_F1 && key.keyCode <= fs_eng::kKeyCode_F8) {
+    else if ( missionInventorySlot( key.keyCode, shift ) >= 0 )
+    {
         // Those keys are direct access to inventory
-        uint8_t weapon_idx = (uint8_t) key.keyCode - (uint8_t) fs_eng::kKeyCode_F5;
+        uint8_t weapon_idx = static_cast<uint8_t>( missionInventorySlot( key.keyCode, shift ) );
         handleWeaponSelection(weapon_idx, ctrl);
         return true;
-    } else if ((key.keyCode == fs_eng::kKeyCode_D) && ctrl && mission_->isRunning()) {
-        selection_.selfDestructActive(mission_);
+    }
+    else if ( (key.keyCode == fs_eng::kKeyCode_D) && ctrl && mission_->isRunning( ) )
+    {
+        selection_.selfDestructActive( mission_ );
     } else {
         consumed = false;
     }
@@ -1061,7 +1537,7 @@ bool GameplayMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
 }
 
 
-// Draw visible seats in screen coordinates after zooming the map.
+// Draw the inspected vehicle's occupants in seat order.
 void GameplayMenu::drawVehicleOccupancy( )
 {
     if ( !mission_ )
@@ -1096,7 +1572,9 @@ void GameplayMenu::drawVehicleOccupancy( )
         }
         vehicleInspectionRefresh_ = now;
     }
-    const auto origin = cameraZoom_.renderOrigin( displayOriginPt_ );
+    const auto origin = fs_utl::DebugConsole::instance( ).zoomStable
+                            ? cameraZoom_.renderOrigin( displayOriginPt_ )
+                            : displayOriginPt_;
     const auto black = menu_manager_->kMenuColorBlack;
     const auto yellow = menu_manager_->kMenuColorYellow;
     const auto ourSlot = [&]( fs_knl::PedInstance* ped )
@@ -1110,7 +1588,7 @@ void GameplayMenu::drawVehicleOccupancy( )
         }
         return 0;
     };
-    const int cell = (std::max)( { 14, font->textWidth( "4", false ) + 6, font->textHeight( false ) + 4 } );
+    const int cell = std::max( { 14, font->textWidth( "4", false ) + 6, font->textHeight( false ) + 4 } );
     const int side = cell * 2 + 1;
     for ( size_t i = 0; i < mission_->numVehicles( ); ++i )
     {
@@ -1150,7 +1628,7 @@ void GameplayMenu::drawVehicleOccupancy( )
         g_System.drawRect( { left, top }, side, side, menu_manager_->kMenuColorGrey );
         g_System.drawVLine( { left + cell, top }, side, menu_manager_->kMenuColorGrey );
         g_System.drawHLine( { left, top + cell }, side, menu_manager_->kMenuColorGrey );
-        for ( size_t seat = 0; seat < (std::min)( occupants.size( ), size_t{ 4 } ); ++seat )
+        for ( size_t seat = 0; seat < std::min( occupants.size( ), size_t{ 4 } ); ++seat )
         {
             auto* ped = occupants[seat];
             const int x = left + int( seat % 2 ) * cell + 1;
@@ -1445,13 +1923,53 @@ void GameplayMenu::updateSelectionForDeadAgent(fs_knl::PedInstance *pPed) {
 }
 
 /*!
- * Updates the minimap.
+ * Center the viewport on the selected living agents, including vehicle positions.
  */
+void GameplayMenu::centerCameraOnSelection( )
+{
+    bool found = false;
+    Point2D minimum{ };
+    Point2D maximum{ };
+    for ( auto it = selection_.begin( ); it != selection_.end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( !ped || !ped->isAlive( ) )
+        {
+            continue;
+        }
+        const auto& position = ped->inVehicle( ) ? ped->inVehicle( )->position( ) : ped->position( );
+        Point2D point;
+        mission_->get_map( )->tileToScreenPoint( position, &point );
+        point.y -= (position.tz * 128 + position.oz) * fs_eng::Tile::kTileHeight / (3*128);
+        point.y += fs_eng::Tile::kTileHeight / 3;
+        if ( !found )
+        {
+            minimum = maximum = point;
+            found = true;
+        }
+        else
+        {
+            minimum.x = (std::min)( minimum.x, point.x );
+            minimum.y = (std::min)( minimum.y, point.y );
+            maximum.x = (std::max)( maximum.x, point.x );
+            maximum.y = (std::max)( maximum.y, point.y );
+        }
+    }
+    if ( !found )
+    {
+        return;
+    }
+    displayOriginPt_.x = (std::max)( 0, (minimum.x+maximum.x) / 2 - cameraZoom_.width( ) / 2 );
+    displayOriginPt_.y = (std::max)( 0, (minimum.y+maximum.y) / 2 - cameraZoom_.height( ) / 2 );
+    cameraPan_ = { };
+    scroll_x_ = scroll_y_ = 0;
+}
+
+// Update the minimap independently of the main camera.
 void GameplayMenu::centerMinimapOnLeader() {
-    // Centers the minimap on the selection leader
-    if (selection_.size() > 0) {
-        fs_knl::PedInstance *pAgent = mission_->ped(selection_.getLeaderSlot());
-        mm_renderer_.centerOn(pAgent);
+    if ( auto* agent = selection_.minimapAgent( ) )
+    {
+        mm_renderer_.centerOn( agent );
     }
 }
 
@@ -1552,126 +2070,4 @@ void GameplayMenu::onMissionEndedEvent(fs_knl::MissionEndedEvent *pEvt) {
         g_SoundMgr.play(fs_eng::SPEECH_MISSION_FAILED);
         g_MusicMgr.playSong(fs_eng::MusicManager::kMusicSongMissionFailed);
     }
-}
-
-// Update the drag rectangle.
-void GameplayMenu::updateSelectionBox( Point2D point )
-{
-    if ( !selectionBoxPending_ )
-    {
-        return;
-    }
-    selectionBoxEnd_ = { std::clamp( point.x, 129, 639 ), std::clamp( point.y, 0, 399 ) };
-    if ( std::abs( selectionBoxEnd_.x - selectionBoxStart_.x ) >= 5 ||
-         std::abs( selectionBoxEnd_.y - selectionBoxStart_.y ) >= 5 )
-    {
-        selectionBoxActive_ = true;
-    }
-}
-
-// Select squad members inside the drag rectangle.
-void GameplayMenu::selectAgentsInBox( )
-{
-    if ( !mission_->isRunning( ) )
-    {
-        return;
-    }
-    const auto shown = cameraZoom_.renderOrigin( displayOriginPt_ );
-    const int left = (std::min)( selectionBoxStart_.x, selectionBoxEnd_.x );
-    const int right = (std::max)( selectionBoxStart_.x, selectionBoxEnd_.x );
-    const int top = (std::min)( selectionBoxStart_.y, selectionBoxEnd_.y );
-    const int bottom = (std::max)( selectionBoxStart_.y, selectionBoxEnd_.y );
-    bool first = !selectionBoxAdd_;
-    bool changed = false;
-    for ( size_t i = 0; i < fs_knl::Squad::kMaxSlot; ++i )
-    {
-        auto* ped = mission_->getSquad( )->member( i );
-        if ( !ped || !ped->isAlive( ) || !ped->isDrawable( ) || ped->inVehicle( ) )
-        {
-            continue;
-        }
-        Point2D p;
-        mission_->get_map( )->tileToScreenPoint( ped->position( ), &p );
-        // Centre of the same 21x34 hit area used by map hover, with height/oz.
-        p.y -= (1 + ped->tileZ( )) * fs_eng::Tile::kTileHeight / 3 +
-               (ped->offZ( ) * fs_eng::Tile::kTileHeight / 3) / 128;
-        const double x = 129 + (p.x-shown.x) * cameraZoom_.scale( );
-        const double y = (p.y + 16 - shown.y) * cameraZoom_.scale( );
-        if ( x < left || x > right || y < top || y > bottom )
-        {
-            continue;
-        }
-        if ( first )
-        {
-            stopShootingEvent( );
-            changed |= selection_.selectAgent( i, false );
-            first = false;
-        }
-        else if ( !selection_.isAgentSelected( i ) )
-        {
-            changed |= selection_.selectAgent( i, true );
-        }
-    }
-    if ( changed )
-    {
-        updateSelectAll( );
-        centerMinimapOnLeader( );
-        if ( mission_->numSfxObjects( ) >= 8 )
-        {
-            highlightLeaderMarker( );
-        }
-        g_SoundMgr.play( fs_eng::SPEECH_SELECTED );
-    }
-}
-
-// Center the camera on the selected squad members.
-void GameplayMenu::centerCameraOnSelection( )
-{
-    bool found = false;
-    Point2D minimum{ };
-    Point2D maximum{ };
-    for ( auto it = selection_.begin( ); it != selection_.end( ); ++it )
-    {
-        auto* ped = *it;
-        if ( !ped || !ped->isAlive( ) )
-        {
-            continue;
-        }
-        const auto& position = ped->inVehicle( ) ? ped->inVehicle( )->position( ) : ped->position( );
-        Point2D point;
-        mission_->get_map( )->tileToScreenPoint( position, &point );
-        point.y -= (position.tz * 128 + position.oz) * fs_eng::Tile::kTileHeight / (3*128);
-        point.y += fs_eng::Tile::kTileHeight / 3;
-        if ( !found )
-        {
-            minimum = maximum = point;
-            found = true;
-        }
-        else
-        {
-            minimum.x = (std::min)( minimum.x, point.x );
-            minimum.y = (std::min)( minimum.y, point.y );
-            maximum.x = (std::max)( maximum.x, point.x );
-            maximum.y = (std::max)( maximum.y, point.y );
-        }
-    }
-    if ( !found )
-    {
-        return;
-    }
-    displayOriginPt_.x = (std::max)( 0, (minimum.x+maximum.x) / 2 - cameraZoom_.width( ) / 2 );
-    displayOriginPt_.y = (std::max)( 0, (minimum.y+maximum.y) / 2 - cameraZoom_.height( ) / 2 );
-    scroll_x_ = scroll_y_ = 0;
-}
-
-// Change map zoom around the pointer while keeping the sidebar fixed.
-void GameplayMenu::mouseWheelEvent( Point2D point, int steps )
-{
-    if ( point.x < 129 || point.x >= 640 || point.y < 0 || point.y >= 400 || ipa_chng_.ipa_chng != -1 )
-        return;
-    selectionBoxActive_ = selectionBoxPending_ = false;
-    cameraZoom_.change( steps, point, displayOriginPt_ );
-    displayOriginPt_ = clampMapCamera( displayOriginPt_, cameraZoom_.width( ), cameraZoom_.height( ),
-                                      mission_->get_map( )->width( ), mission_->get_map( )->height( ) );
-    handleMouseMotion( point, 0 );
 }

@@ -98,16 +98,22 @@ bool SdlMixerSound::setVolume(int volume)
  */
 bool SdlMixerSound::loadSound(uint8_t * soundData, uint32_t size)
 {
-    if (!soundData || size == 0 || size > static_cast<uint32_t>(std::numeric_limits<int>::max()))
+    if ( !soundData || size == 0 || size > static_cast<uint32_t>( std::numeric_limits<int>::max( ) ) )
+    {
         return false;
+    }
     // The bundled SDL2_mixer also crashes on SOUND-0 sample 7 in VOC form.
     std::vector<uint8> wav;
-    if (size >= 4 && memcmp(soundData, "Crea", 4) == 0) {
-        if (!convertVocToWav(soundData, size, wav)) return false;
-        soundData = wav.data();
-        size = static_cast<uint32_t>(wav.size());
+    if ( size >= 4 && memcmp( soundData, "Crea", 4 ) == 0 )
+    {
+        if ( !convertVocToWav( soundData, size, wav ) )
+        {
+            return false;
+        }
+        soundData = wav.data( );
+        size = static_cast<uint32_t>( wav.size( ) );
     }
-    SDL_RWops *rw = SDL_RWFromMem(soundData, static_cast<int>(size));
+    SDL_RWops* rw = SDL_RWFromMem( soundData, static_cast<int>( size ) );
     if (!rw) {
         FSERR(Log::k_FLG_SND, "SdlMixerSound", "loadSound", ("Failed creating SDL_RW buffer from memory"));
         return false;

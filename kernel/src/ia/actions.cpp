@@ -1,3 +1,4 @@
+#include "fs-utils/misc/simulationrandom.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -23,8 +24,8 @@
  * 
  */
 
-#include "fs-engine/appcontext.h"
 #include "fs-kernel/ia/actions.h"
+#include "fs-engine/appcontext.h"
 
 #include "fs-engine/sound/soundmanager.h"
 #include "fs-engine/events/event.h"
@@ -133,7 +134,8 @@ bool MovementAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *p
  *
  */
 bool MovementAction::suspend(PedInstance *pPed) {
-    if ( status_ != kActStatusNotStarted && !isSuspended( ) && !isFinished( ) ) {
+    if ( status_ != kActStatusNotStarted && !isSuspended( ) && !isFinished( ) )
+    {
         pPed->leaveState(targetState_);
         savedStatus_ = status_;
         status_ = kActStatusSuspended;
@@ -143,7 +145,10 @@ bool MovementAction::suspend(PedInstance *pPed) {
 }
 
 void MovementAction::resume([[maybe_unused]] Mission *pMission, PedInstance *pPed) {
-    if ( !isSuspended( ) ) return;
+    if ( !isSuspended( ) )
+    {
+        return;
+    }
     status_ = savedStatus_;
     pPed->goToState(targetState_);
 }
@@ -412,10 +417,10 @@ bool AgentLootAction::doExecute( uint32_t elapsed, Mission* mission, PedInstance
 }
 
 // Initialize the walking order.
-WalkAction::WalkAction( const TilePoint &locT, bool formation ) :
+WalkAction::WalkAction( const TilePoint& locT, bool formation ) :
     MovementAction(kActTypeWalk) {
-    formation_ = formation;
     destLocT_ = locT;
+    formation_ = formation;
     targetState_ = PedInstance::pa_smWalking;
 }
 
@@ -446,10 +451,20 @@ bool WalkAction::suspend(PedInstance *pPed) {
  * @param pPed 
  */
 void WalkAction::resume(Mission *pMission, PedInstance *pPed) {
-    if ( !isSuspended( ) ) return;
-    doStart( pMission, pPed );
-    if ( isFinished( ) ) pPed->leaveState( targetState_ );
-    else MovementAction::resume( pMission, pPed );
+    if ( !isSuspended( ) )
+    {
+        return;
+    }
+    // Preserve failure when the route can no longer be rebuilt after a hit.
+    doStart(pMission, pPed);
+    if ( isFinished( ) )
+    {
+        pPed->leaveState( targetState_ );
+    }
+    else
+    {
+        MovementAction::resume( pMission, pPed );
+    }
 }
 
 void WalkAction::doStart(Mission *pMission, PedInstance *pPed) {
@@ -458,10 +473,15 @@ void WalkAction::doStart(Mission *pMission, PedInstance *pPed) {
         setFailed();
         return;
     }
-    if ( formation_ )
+    if ( formation_ && g_Ctx.squadFormation( ) )
     {
         pPed->applyFormationToPath( pMission, destLocT_ );
     }
+    if ( formation_ && !motionStarted_ )
+    {
+        pPed->delayGroupWalk( );
+    }
+    motionStarted_ = true;
 }
 
 /*!
@@ -477,6 +497,10 @@ bool WalkAction::doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPe
     bool updated = pPed->doMove(elapsed, pMission);
     if (!pPed->hasDestination()) {
         // Ped has arrived at destination
+        if ( (facingX_ || facingY_) && !pPed->isUsingWeapon( ) && pPed->position( ).equals( destLocT_ ) )
+        {
+            pPed->setDirection( facingX_, facingY_ );
+        }
         setSucceeded();
     }
     return updated;
@@ -609,35 +633,62 @@ bool EscapeAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_unused]]
     return true;
 }
 
-bool ScriptGridTriggerAction::doExecute(uint32_t elapsed, Mission *mission, [[maybe_unused]] PedInstance *ped) {
-    if (!elapsed) return false;
+// Check whether the script's position trigger has fired.
+bool ScriptGridTriggerAction::doExecute( uint32_t elapsed, Mission* mission,
+                                         [[maybe_unused]] PedInstance* ped )
+{
+    if ( !elapsed )
+    {
+        return false;
+    }
     row_ = row_ < 6 ? row_ + 1 : 0;
-    for (size_t i = 0; i < mission->numPeds(); ++i) {
-        auto* candidate = mission->ped(i);
-        if (!candidate->isAlive() || candidate->type() != PedInstance::kPedTypeAgent ||
-            candidate->inVehicle() || !candidate->isDrawable()) continue;
-        const WorldPoint point(candidate->position());
-        if (point.z == z_ && point.x / 256 >= x_ && point.x / 256 < x_ + 5 &&
-            point.y / 256 == y_ + row_) {
-            setSucceeded();
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        auto* candidate = mission->ped( i );
+        if ( !candidate->isAlive( ) || candidate->type( ) != PedInstance::kPedTypeAgent ||
+             candidate->inVehicle( ) || !candidate->isDrawable( ) )
+        {
+            continue;
+        }
+        const WorldPoint point( candidate->position( ) );
+        if ( point.z == z_ && point.x / 256 >= x_ && point.x / 256 < x_ + 5 && point.y / 256 == y_ + row_ )
+        {
+            setSucceeded( );
             return true;
         }
     }
     return false;
 }
 
-bool ScriptLeaveVehicleAction::doExecute(uint32_t elapsed, [[maybe_unused]] Mission *mission, PedInstance *ped) {
-    if (!elapsed) return false;
-    if (auto* vehicle = ped->inVehicle()) vehicle->dropPassenger(ped);
-    setSucceeded();
+// Advance the scripted exit from the vehicle.
+bool ScriptLeaveVehicleAction::doExecute( uint32_t elapsed, [[maybe_unused]] Mission* mission,
+                                          PedInstance* ped )
+{
+    if ( !elapsed )
+    {
+        return false;
+    }
+    if ( auto* vehicle = ped->inVehicle( ) )
+    {
+        vehicle->dropPassenger( ped );
+    }
+    setSucceeded( );
     return true;
 }
 
-bool ScriptMissionEndAction::doExecute(uint32_t elapsed, Mission *mission, [[maybe_unused]] PedInstance *ped) {
-    if (!elapsed) return false;
-    setSucceeded();
-    if (mission->isRunning()) mission->endWithStatus(success_ ?
-        Mission::kMissionStatusCompleted : Mission::kMissionStatusFailed);
+// Apply the scripted mission ending.
+bool ScriptMissionEndAction::doExecute( uint32_t elapsed, Mission* mission,
+                                        [[maybe_unused]] PedInstance* ped )
+{
+    if ( !elapsed )
+    {
+        return false;
+    }
+    setSucceeded( );
+    if ( mission->isRunning( ) )
+    {
+        mission->endWithStatus( success_ ? Mission::kMissionStatusCompleted : Mission::kMissionStatusFailed );
+    }
     return true;
 }
 
@@ -832,7 +883,9 @@ EnterVehicleAction::EnterVehicleAction(Vehicle *pVehicle) :
 }
 
 void EnterVehicleAction::doStart([[maybe_unused]] Mission *pMission, [[maybe_unused]] PedInstance *pPed) {
-    if (pVehicle_->isDead() || (pVehicle_->isCar() && !pVehicle_->containsPed(pPed) && !pVehicle_->hasFreeSeat())) {
+    if ( pVehicle_->isDead( ) ||
+         (pVehicle_->isCar( ) && !pVehicle_->containsPed( pPed ) && !pVehicle_->hasFreeSeat( )) )
+    {
         setFailed();
     }
 }
@@ -842,7 +895,11 @@ bool EnterVehicleAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_un
     if (pPed->samePosition(pVehicle_)) {
         // state of ped is set in addPassenger
         pVehicle_->addPassenger(pPed);
-        if (!pVehicle_->containsPed(pPed)) { setFailed(); return true; }
+        if ( !pVehicle_->containsPed( pPed ) )
+        {
+            setFailed( );
+            return true;
+        }
     }
     // Finish action anyway
     setSucceeded();
@@ -1195,7 +1252,10 @@ void DriveVehicleAction::doStart(Mission *pMission, PedInstance *pPed) {
         return;
     }
 
-    if (pVehicle_->isDriver(pPed)) startRoute(pMission);
+    if ( pVehicle_->isDriver( pPed ) )
+    {
+        startRoute( pMission );
+    }
 }
 
 // Start the driver's route to the requested destination.
@@ -1457,26 +1517,49 @@ bool DriveVehicleAction::clearBlockage( uint32_t elapsed, Mission* mission, PedI
 }
 
 // Advance the drive and handle route blockages.
-bool DriveVehicleAction::doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) {
-    if (elapsed == 0) return false;
-    if (blockagePhase_ != BlockagePhase::Driving) return clearBlockage(elapsed, pMission, pPed);
-    if (pVehicle_->isDead() || !pVehicle_->containsPed(pPed)) {
-        setFailed();
+bool DriveVehicleAction::doExecute( uint32_t elapsed, Mission* pMission, PedInstance* pPed )
+{
+    if ( elapsed == 0 )
+    {
         return false;
     }
-    if (!pVehicle_->isDriver(pPed)) {
+    if ( blockagePhase_ != BlockagePhase::Driving )
+    {
+        return clearBlockage( elapsed, pMission, pPed );
+    }
+    if ( pVehicle_->isDead( ) || !pVehicle_->containsPed( pPed ) )
+    {
+        setFailed( );
+        return false;
+    }
+    if ( !pVehicle_->isDriver( pPed ) )
+    {
         routeStarted_ = false;
         return false;
     }
-    if (!routeStarted_ && !startRoute(pMission)) return false;
-    blockageRetryMs_ -= std::min(blockageRetryMs_, elapsed);
-    if (!blockageRetryMs_ && pVehicle_->trafficWaitMs() >= 4000) {
-        blockageRetryMs_ = 2000;
-        if (tryClearBlockage(pMission, pPed)) return true;
+    if ( !routeStarted_ && !startRoute( pMission ) )
+    {
+        return false;
     }
-    if (!pVehicle_->hasDestination()) {
-        if (pPed->sameTile(dest_)) setSucceeded();
-        else setFailed();
+    blockageRetryMs_ -= std::min( blockageRetryMs_, elapsed );
+    if ( !blockageRetryMs_ && pVehicle_->trafficWaitMs( ) >= 4000 )
+    {
+        blockageRetryMs_ = 2000;
+        if ( tryClearBlockage( pMission, pPed ) )
+        {
+            return true;
+        }
+    }
+    if ( !pVehicle_->hasDestination( ) )
+    {
+        if ( pPed->sameTile( dest_ ) )
+        {
+            setSucceeded( );
+        }
+        else
+        {
+            setFailed( );
+        }
     }
     return true;
 }
@@ -1559,10 +1642,13 @@ void WaitBeforeShootingAction::doStart([[maybe_unused]] Mission *pMission, PedIn
     if (pTarget_->isDead()) {
         setFailed();
     } else {
-        waitTimer_.reset(static_cast<uint32_t>(10 * pPed->getShootReactionTime()));
+        waitTimer_.reset( static_cast<uint32_t>( 10 * pPed->getShootReactionTime( ) ) );
         pPed->clearDestination();
         pPed->selectShootingWeaponWithAmmo();
-        if (immediate_) setSucceeded();
+        if ( immediate_ )
+        {
+            setSucceeded( );
+        }
     }
 }
 
@@ -1673,8 +1759,8 @@ RecoilHitAction::RecoilHitAction(DamageToInflict &d) : HitAction(d) {}
 void RecoilHitAction::doStart([[maybe_unused]] Mission *pMission, PedInstance *pPed) {
     // Change direction due to impact
     pPed->setDirectionTowardPosition(damage_.originLocW);
-    recoilDirection_ = (pPed->direction() + 128) & 255;
-    recoilMove_.clear();
+    recoilDirection_ = (pPed->direction( ) + 128) & 255;
+    recoilMove_.clear( );
     recoilMove_.safe_walk = false;
     recoilMs_ = 0;
     recoilDistance_ = 0;
@@ -1776,7 +1862,7 @@ WalkBurnHitAction::WalkBurnHitAction(DamageToInflict &d) :
 void WalkBurnHitAction::doStart([[maybe_unused]] Mission *pMission, PedInstance *pPed) {
     moveDirdesc_.clear();
     walkedDist_ = 0;
-    moveDirection_ = rand() % 256;
+    moveDirection_ = fs_utl::simulationRandom( ) % 256;
     pPed->setSpeedToMax();
     pPed->playWalkBurnAnimation();
     pPed->goToState(PedInstance::pa_smWalkingBurning);
@@ -1853,7 +1939,9 @@ bool PersuadedHitAction::doExecute([[maybe_unused]] uint32_t elapsed, [[maybe_un
     return true;
 }
 
-ShootAction::ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon, bool keepMoving) :
+// Initialize the attack on the requested target.
+ShootAction::ShootAction( const WorldPoint& aimedAt, WeaponInstance* pWeapon, bool keepMoving )
+    :
     UseWeaponAction(kActTypeShoot, pWeapon) {
         aimedAt_ = aimedAt;
     keepMoving_ = keepMoving;
@@ -1874,19 +1962,27 @@ void ShootAction::setAimedAt(const WorldPoint &aimedAt) {
  * \param pPed The ped executing the action.
  * \return true to redraw
  */
-double ShootAction::readiness() const {
-    if (status_==kActStatusSucceeded || status_==kActStatusFailed || cooldownDuration_==0) return 1.0;
-    return (std::min)(0.99,double(cooldownElapsed_)/cooldownDuration_);
+double ShootAction::readiness( ) const
+{
+    if ( status_ == kActStatusSucceeded || status_ == kActStatusFailed || cooldownDuration_ == 0 )
+    {
+        return 1.0;
+    }
+    return (std::min)( 0.99, double( cooldownElapsed_ ) / cooldownDuration_ );
 }
 
 bool ShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) {
-    if (status_ != kActStatusNotStarted) cooldownElapsed_ += elapsed;
+    if ( status_ != kActStatusNotStarted )
+    {
+        cooldownElapsed_ += elapsed;
+    }
     if (status_ == kActStatusNotStarted) {
         // TODO : stop moving only if shooting in different direction of movement
-        if (pPed->isMoving() && !keepMoving_) {
+        if ( pPed->isMoving( ) && !keepMoving_ )
+        {
             pPed->currentAction()->suspend(pPed);
         }
-        const int movementDirection = pPed->direction();
+        const int movementDirection = pPed->direction( );
         // Turn to target
         pPed->setDirectionTowardPosition(aimedAt_);
         // Shoot
@@ -1894,17 +1990,21 @@ bool ShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed
         fillDamageDesc(pPed, pWeapon_, dmg);
         pWeapon_->playSound();
         pWeapon_->fire(pMission, dmg, elapsed);
-        if (keepMoving_) pPed->setDirection(movementDirection);
+        if ( keepMoving_ )
+        {
+            pPed->setDirection( movementDirection );
+        }
         // change state to firing
         pPed->goToState(PedInstance::pa_smFiring);
         cooldownElapsed_ = 0;
-        cooldownDuration_ = pPed->shootAnimationDuration(pWeapon_) + pPed->getTimeBetweenShoots(pWeapon_);
+        cooldownDuration_ = pPed->shootAnimationDuration( pWeapon_ ) + pPed->getTimeBetweenShoots( pWeapon_ );
         // waiting for animation to complete
         status_ = kActStatusWaitForAnim;
     } else if (status_ == kActStatusRunning) {
         // Shooting animation is finished
         pPed->leaveState(PedInstance::pa_smFiring);
-        if (!keepMoving_ && pPed->isCurrentActionOfType(Action::kActTypeWalk)) {
+        if ( !keepMoving_ && pPed->isCurrentActionOfType( Action::kActTypeWalk ) )
+        {
             pPed->currentAction()->resume(pMission, pPed);
         }
 
@@ -1912,7 +2012,7 @@ bool ShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed
         // simulate the fact that the weapon needs to be reloaded
         // and the shooter's reactivity to that
         timeToWait_ = pPed->getTimeBetweenShoots(pWeapon_);
-        cooldownDuration_ = cooldownElapsed_ + (std::max)(0,timeToWait_);
+        cooldownDuration_ = cooldownElapsed_ + (std::max)( 0, timeToWait_ );
         setWaitingForTime();
     } else if (status_ == kActStatusWaitForTime) {
         timeToWait_ -= elapsed;
@@ -1941,7 +2041,7 @@ void ShootAction::fillDamageDesc(PedInstance *pShooter,
     dmg.aimedLocW = aimedAt_;
     dmg.originLocW.convertFromTilePoint(pShooter->position());
     // A feet-level ray with downward dispersion collides with the floor below us.
-    dmg.originLocW.z += pShooter->sizeZ() >> 1;
+    dmg.originLocW.z += pShooter->sizeZ( ) >> 1;
 
     if (pWeapon->isInstanceOf(Weapon::Flamer)) {
         switch(pShooter->getDiscreteDirection()) {
@@ -1984,7 +2084,10 @@ AutomaticShootAction::AutomaticShootAction(const WorldPoint &aimedAt, WeaponInst
 }
 
 bool AutomaticShootAction::execute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) {
-    if (status_ != kActStatusNotStarted) cooldownElapsed_ += elapsed;
+    if ( status_ != kActStatusNotStarted )
+    {
+        cooldownElapsed_ += elapsed;
+    }
     bool firstTime = false;
     if (status_ == kActStatusNotStarted) {
         setRunning();
@@ -2009,7 +2112,7 @@ bool AutomaticShootAction::execute(uint32_t elapsed, Mission *pMission, PedInsta
             pWeapon_->playSound();
             pWeapon_->fire(pMission, dmg, elapsed);
             cooldownElapsed_ = 0;
-            cooldownDuration_ = pWeapon_->getClass()->fireRate()+1;
+            cooldownDuration_ = pWeapon_->getClass( )->fireRate( ) + 1;
         }
     } else if (status_ == kActStatusWaitForTime) {
         timeToWait_ -= elapsed;
@@ -2036,7 +2139,7 @@ void AutomaticShootAction::stop() {
         // and the shooter's reactivity to that
         timeToWait_ = pPed->getTimeBetweenShoots(pWeapon_);
         cooldownElapsed_ = 0;
-        cooldownDuration_ = (std::max)(0,timeToWait_);
+        cooldownDuration_ = (std::max)( 0, timeToWait_ );
         setWaitingForTime();
     }
 }
@@ -2096,7 +2199,8 @@ bool UseEnergyShieldAction::execute(uint32_t elapsed, Mission *pMission, PedInst
             pWeapon_->fire(pMission, dmg, elapsed);
         }
     }
-    if (status_ == kActStatusRunning) {
+    if ( status_ == kActStatusRunning )
+    {
         if (pWeapon_->consumeAmmoForEnergyShield(elapsed)) {
             // no more ammo
             pPed->setEnergyActivated(false);
@@ -2108,7 +2212,8 @@ bool UseEnergyShieldAction::execute(uint32_t elapsed, Mission *pMission, PedInst
 }
 
 void UseEnergyShieldAction::stop() {
-    if (!isFinished()) {
+    if ( !isFinished( ) )
+    {
         PedInstance *pPed = pWeapon_->owner();
         pPed->setEnergyActivated(false);
         setSucceeded();

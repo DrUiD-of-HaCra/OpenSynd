@@ -118,6 +118,7 @@ protected:
     fs_eng::Palette palette_;
     uint64_t shadowRevision_ = 0;
     TileShadowRules shadowRules_;
+    bool shadowCommands_ = false;
 };
 
 }

@@ -21,7 +21,7 @@ cmake_minimum_required (VERSION 3.28)
 
 project(
   OpenSynd
-  VERSION 0.9.5
+  VERSION 0.9.6
   DESCRIPTION "OpenSynd developed by DrUiD / HaCra, based on FreeSynd 0.9."
   HOMEPAGE_URL "https://github.com/DrUiD-of-HaCra/OpenSynd"
   LANGUAGES CXX)
@@ -133,7 +133,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 
-option(FREESYND_BUILD_TESTS "Build local audio regression tests" ON)
+option(FREESYND_BUILD_TESTS "Build regression tests" ON)
 if(FREESYND_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)

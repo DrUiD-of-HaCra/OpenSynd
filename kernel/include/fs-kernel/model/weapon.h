@@ -106,8 +106,12 @@ public:
     int ammoCapacity() { return ammoCapacity_; }
     int ammoCost() { return ammo_cost_; }
     int range() { return range_; }
+
     //! Equipment menu value; DOS may display a different range from simulation.
-    int displayRange() { return displayRange_; }
+    int displayRange( )
+    {
+        return displayRange_;
+    }
     int damagePerShot() { return dmg_per_shot_; }
     int ammoPerShot() { return ammo_per_shot_; }
     uint32_t timeForShot() { return time_for_shot_; }
@@ -299,14 +303,30 @@ public:
     bool hasSameTypeAs(const WeaponInstance & otherWeapon) { return pWeaponClass_->getType() == otherWeapon.getClass()->getType();}
 
     /*! Sets the owner of the weapon. */
-    void setOwner(PedInstance *pOwner);
-    bool playerOrigin() const { return playerOrigin_; }
+    void setOwner( PedInstance* pOwner );
+
+    // Check whether the weapon has a player-side origin.
+    bool playerOrigin( ) const
+    {
+        return playerOrigin_;
+    }
     /*! Return the owner of the weapon.*/
     PedInstance *owner() { return pOwner_; }
     /*! Return true if the weapon has an owner.*/
     bool hasOwner() { return pOwner_ != NULL; }
 
     int ammoRemaining() { return ammo_remaining_; }
+
+    // Restore the recorded ammunition count.
+    bool restoreAmmo( int ammo )
+    {
+        if ( ammo < 0 || ammo > ammoCapacity( ) )
+        {
+            return false;
+        }
+        ammo_remaining_ = ammo;
+        return true;
+    }
 
     const char * name() { return pWeaponClass_->getName(); }
     int range() { return pWeaponClass_->range(); }

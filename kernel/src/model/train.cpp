@@ -24,6 +24,7 @@
  */
 
 #include "fs-kernel/model/train.h"
+#include "fs-utils/debug/debug.h"
 
 #include "fs-kernel/model/mission.h"
 #include "fs-kernel/model/squad.h"
@@ -88,12 +89,14 @@ TrainHead::~TrainHead() {
 
 //! Set the destination to reach at given speed
 bool TrainHead::initMovementToDestination([[maybe_unused]] Mission *m, [[maybe_unused]] const TilePoint &destinationPt) {
+    fs_utl::DebugScope scope( fs_utl::Metric::Pathfinding );
+    PathDebugProbe debug( *this, destinationPt );
     clearDestination();
 
     dest_path_.push_front(destinationPt);
     setSpeedToMax();
 
-    return true;
+    return debug.finish( true, true );
 }
 
 /*!

@@ -84,6 +84,14 @@ TEST_CASE( "Squad", "[kernel][squad]" ) {
 
         agent3.addWeapon(&scanner);
         REQUIRE( cut.hasScanner() );
+        agent3.removeWeapon( &scanner );
+        REQUIRE_FALSE( cut.hasScanner( ) );
+        agent1.addWeapon( &scanner );
+        REQUIRE( cut.hasScanner( ) );
+        agent1.setHealth( 0 );
+        REQUIRE_FALSE( cut.hasScanner( ) );
+        agent1.setHealth( 16 );
+        REQUIRE( cut.hasScanner( ) );
     }
 
     SECTION( "Non null Iterator") {

@@ -22,6 +22,10 @@
  */
 
 #include "fs-engine/gfx/animationloader.h"
+#include <fstream>
+#include <sstream>
+#include <charconv>
+#include <vector>
 
 #include "fs-utils/log/log.h"
 #include "fs-utils/io/file.h"
@@ -91,67 +95,139 @@ void OriginalFilesAnimationLoader::loadAnimations(AnimationManager &pAnimMgr) {
  * Custom files must be in the same directory as original files.
  * @param pAnimMgr 
  */
-void CustomFilesAnimationLoader::loadAnimations(AnimationManager &pAnimMgr) {
-    FILE *fp = fs_utl::File::openOriginalFile("HELE-0.TXT");
-    if (!fp) {
-        throw InitializationFailedException("Cannot read file HELE-0.TXT");
-    }
+namespace
+{
 
-    char line[1024];
-    while (fgets(line, 1024, fp)) {
-        GameSpriteFrameElement element;
-        char flipped;
-        if (*line == '#')
+// Read a numeric field from the animation definition.
+template <class T> void readNumber( std::istringstream& row, T& value )
+{
+    std::string token;
+    if ( !(row >> token) )
+    {
+        throw InitializationFailedException( "Missing animation field" );
+    }
+    const auto result = std::from_chars( token.data( ), token.data( ) + token.size( ), value );
+    if ( result.ec != std::errc{ } || result.ptr != token.data( ) + token.size( ) )
+    {
+        throw InitializationFailedException( "Invalid animation number: " + token );
+    }
+}
+
+// Read frame descriptions from the animation input.
+template <class Consumer> void readAnimationRows( const char* name, Consumer consume )
+{
+    std::ifstream input( fs_utl::File::getOriginalDataFullPath( name, false ) );
+    if ( !input )
+    {
+        throw InitializationFailedException( std::string( "Cannot read " ) + name );
+    }
+    std::string line;
+    size_t lineNumber = 0;
+    while ( std::getline( input, line ) )
+    {
+        ++lineNumber;
+        std::istringstream row( line );
+        row >> std::ws;
+        if ( row.eof( ) || row.peek( ) == '#' )
+        {
             continue;
-        sscanf(line, "%i %i %i %c %lu", &element.sprite, &element.off_x,
-            &element.off_y, &flipped, &element.nextElement);
-        element.flipped = (flipped == 'f');
-        pAnimMgr.addFrameElement(element);
-    }
-    
-    fclose(fp);
-
-    // TODO : add this feature
-    /* for (unsigned int i = 0; i < elements_.size(); i++) {
-        int esprite = elements_[i].sprite_;
-        if (esprite) {
-            char tmp[1024];
-            sprintf(tmp, "sprites/%i.png", esprite);
-            spritesManager_.sprite(esprite)->loadSpriteFromPNG(tmp);
         }
-    } */
-
-    fp = fs_utl::File::openOriginalFile("HFRA-0.TXT");
-    if (!fp) {
-        throw InitializationFailedException("Cannot read file HFRA-0.TXT");
+        try
+        {
+            consume( row );
+            row >> std::ws;
+            if ( !row.eof( ) && row.peek( ) != '#' )
+            {
+                throw InitializationFailedException( "Unexpected animation fields" );
+            }
+        }
+        catch ( const InitializationFailedException& error )
+        {
+            throw InitializationFailedException( std::string( name ) + ":" + std::to_string( lineNumber ) +
+                                                 ": " + error.what( ) );
+        }
     }
-
-    while (fgets(line, 1024, fp)) {
-        GameSpriteFrame frame;
-        if (*line == '#')
-            continue;
-        sscanf(line, "%lu %i %i %i %lu", &frame.firstElement,
-            &frame.width, &frame.height, &frame.flags, &frame.nextFrame);
-        
-        pAnimMgr.addFrame(frame);
+    if ( input.bad( ) )
+    {
+        throw InitializationFailedException( std::string( "Read failed: " ) + name );
     }
-    
-    fclose(fp);
+}
+}
 
-    fp = fs_utl::File::openOriginalFile("HSTA-0.TXT");
-    if (!fp) {
-        throw InitializationFailedException("Cannot read file HSTA-0.TXT");
+// Load the custom animation definitions.
+void CustomFilesAnimationLoader::loadAnimations( AnimationManager& pAnimMgr )
+{
+    std::vector<GameSpriteFrameElement> elements;
+    std::vector<GameSpriteFrame> frames;
+    std::vector<uint16_t> indices;
+    readAnimationRows( "HELE-0.TXT",
+                       [&]( std::istringstream& row )
+                       {
+                           GameSpriteFrameElement element;
+                           readNumber( row, element.sprite );
+                           readNumber( row, element.off_x );
+                           readNumber( row, element.off_y );
+                           std::string flipped;
+                           if ( !(row >> flipped) || flipped.size( ) != 1 )
+                           {
+                               throw InitializationFailedException( "Invalid flip field" );
+                           }
+                           element.flipped = flipped == "f";
+                           readNumber( row, element.nextElement );
+                           elements.push_back( element );
+                       } );
+    readAnimationRows( "HFRA-0.TXT",
+                       [&]( std::istringstream& row )
+                       {
+                           GameSpriteFrame frame;
+                           readNumber( row, frame.firstElement );
+                           readNumber( row, frame.width );
+                           readNumber( row, frame.height );
+                           readNumber( row, frame.flags );
+                           readNumber( row, frame.nextFrame );
+                           frames.push_back( frame );
+                       } );
+    readAnimationRows( "HSTA-0.TXT",
+                       [&]( std::istringstream& row )
+                       {
+                           uint16_t index = 0;
+                           readNumber( row, index );
+                           indices.push_back( index );
+                       } );
+    for ( const auto& element : elements )
+    {
+        if ( element.sprite < 0 || element.nextElement >= elements.size( ) )
+        {
+            throw InitializationFailedException( "Animation element reference out of range" );
+        }
     }
-
-    while (fgets(line, 1024, fp)) {
-        uint16_t index;
-        if (*line == '#')
-            continue;
-        sscanf(line, "%hu", &index);
-        
-        pAnimMgr.addFramesAnimation(index);
+    for ( const auto& frame : frames )
+    {
+        if ( frame.firstElement >= elements.size( ) || frame.nextFrame >= frames.size( ) || frame.width < 0 ||
+             frame.height < 0 )
+        {
+            throw InitializationFailedException( "Animation frame reference out of range" );
+        }
     }
-    fclose(fp);
+    for ( const auto index : indices )
+    {
+        if ( index >= frames.size( ) )
+        {
+            throw InitializationFailedException( "Animation index out of range" );
+        }
+    }
+    for ( const auto& element : elements )
+    {
+        pAnimMgr.addFrameElement( element );
+    }
+    for ( const auto& frame : frames )
+    {
+        pAnimMgr.addFrame( frame );
+    }
+    for ( const auto index : indices )
+    {
+        pAnimMgr.addFramesAnimation( index );
+    }
 }
 
 }

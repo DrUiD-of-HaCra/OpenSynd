@@ -28,6 +28,7 @@ namespace RNC_INTERNAL {
     const uint32_t kRncSignature = 0x524E4301;
 
     struct BitStream {
+        const uint8_t* end;
         uint32_t bit_buffer;      // Holds between 16 and 32 bits
         int bit_count;          // How many bits does bitbuf hold?
     };
@@ -83,25 +84,30 @@ namespace RNC_INTERNAL {
         bit_stream.bit_buffer >>= count;
         bit_stream.bit_count -= count;
         if (bit_stream.bit_count < 16) {
-            packed_data += 2;
-            bit_stream.bit_buffer |=
-                (((uint32_t) fs_utl::READ_LE_UINT16(packed_data)) << bit_stream.bit_count);
+            if ( packed_data > bit_stream.end )
+            {
+                throw rnc::kFileSizeMismatch;
+            }
+            const auto remaining = bit_stream.end - packed_data;
+            packed_data += remaining >= 2 ? 2 : remaining;
+            uint32_t lookahead = 0;
+            if ( packed_data < bit_stream.end )
+            {
+                lookahead = packed_data[0];
+            }
+            if ( bit_stream.end - packed_data >= 2 )
+            {
+                lookahead |= uint32_t( packed_data[1] ) << 8;
+            }
+            bit_stream.bit_buffer |= lookahead << bit_stream.bit_count;
             bit_stream.bit_count += 16;
         }
     }
 
     static void bitAdvance8(BitStream &bit_stream, int count,
             uint8_t *&packed_data, uint8_t *packed_data_end) {
-        bit_stream.bit_buffer >>= count;
-        bit_stream.bit_count -= count;
-        if (bit_stream.bit_count < 16) {
-            packed_data += 2;
-            if (packed_data < packed_data_end) {
-                bit_stream.bit_buffer |=
-                    ((uint32_t)(*packed_data) << bit_stream.bit_count);
-                bit_stream.bit_count += 16;
-            }
-        }
+        ( void )packed_data_end;
+        bitAdvance( bit_stream, count, packed_data );
     }
 
     uint32_t bitRead(BitStream &bit_stream, uint32_t mask, int count,
@@ -121,8 +127,11 @@ namespace RNC_INTERNAL {
     void readHuffmanTable(HuffmanTable &huffman_table,
             BitStream &bit_stream, uint8_t *&packed_data) {
         uint32_t count = bitRead(bit_stream, 0x1f, 5, packed_data);
-        if (!count)
+        huffman_table.node_count = 0;
+        if ( !count )
+        {
             return;
+        }
 
         int leaf_max = 1;
         int leaf_length[32];
@@ -135,15 +144,17 @@ namespace RNC_INTERNAL {
         uint32_t code_b = 0;
         int node_count = 0;
         for (int i = 1; i <= leaf_max; ++i) {
-            for (int j = 0; j < count; ++j)
+            for ( uint32_t j = 0; j < count; ++j )
+            {
                 if (leaf_length[j] == i) {
                     huffman_table.table[node_count].code =
                         mirror(code_b, i);
                     huffman_table.table[node_count].code_length = i;
-                    huffman_table.table[node_count].value = j;
+                    huffman_table.table[node_count].value = static_cast<int>( j );
                     ++code_b;
                     ++node_count;
                 }
+            }
             code_b <<= 1;
         }
 
@@ -164,9 +175,11 @@ namespace RNC_INTERNAL {
 
         if (i == huffman_table.node_count)
             return -1;
-        if ((packed_data + 2) < packed_data_end)
+        if ( packed_data_end - packed_data > 2 )
+        {
             bitAdvance(bit_stream, huffman_table.table[i].code_length,
                    packed_data);
+        }
         else
             bitAdvance8(bit_stream, huffman_table.table[i].code_length,
                    packed_data, packed_data_end);
@@ -174,14 +187,16 @@ namespace RNC_INTERNAL {
         uint32_t result = huffman_table.table[i].value;
 
         if (result >= 2) {
-            result = 1 << (result - 1);
-            if ((packed_data + 2) < packed_data_end)
-                result |= bitRead(bit_stream, result - 1,
-                        huffman_table.table[i].value - 1, packed_data);
-            else
-                result |= bitRead8(bit_stream, result - 1,
-                        huffman_table.table[i].value - 1, packed_data,
-                        packed_data_end);
+            result = 1u << (result-1);
+            int remaining = huffman_table.table[i].value - 1;
+            int shift = 0;
+            while ( remaining )
+            {
+                const int bits = remaining > 16 ? 16 : remaining;
+                result |= bitRead( bit_stream, (1u << bits) - 1, bits, packed_data ) << shift;
+                remaining -= bits;
+                shift += bits;
+            }
         }
 
         return result;
@@ -261,10 +276,11 @@ uint16_t rnc::crc(uint8_t*data, size_t data_length) {
         setupCRCTable();
 
     uint16_t result = 0;
-    do {
+    while ( data_length-- )
+    {
         result ^= *data++;
         result = (result >> 8) ^ crc_table[result & 0xff];
-    } while (--data_length);
+    }
 
     return result;
 }
@@ -277,14 +293,29 @@ uint16_t rnc::crc(uint8_t*data, size_t data_length) {
  * \return rnc::RncRetCode
  *
  */
-rnc::RncRetCode rnc::unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t &outLength) {
+rnc::RncRetCode rnc::unpack( uint8_t* packed_data, size_t packed_size, uint8_t* unpacked_data,
+                             size_t capacity, size_t& outLength )
+try
+{
     using namespace RNC_INTERNAL;
 
-    if (!isRncCompressed(packed_data))
+    outLength = 0;
+    if ( !packed_data || !unpacked_data || packed_size < 18 )
+    {
+        return kFileSizeMismatch;
+    }
+    if ( !isRncCompressed( packed_data ) )
+    {
         return kFileIsNotRNC;
+    }
 
     size_t output_length = fs_utl::READ_BE_UINT32(packed_data + 4);
     size_t input_length = fs_utl::READ_BE_UINT32(packed_data + 8);
+
+    if ( !output_length || output_length > capacity || input_length < 2 || input_length > packed_size - 18 )
+    {
+        return kFileSizeMismatch;
+    }
 
     uint16_t unpacked_crc = fs_utl::READ_BE_UINT16(packed_data + 12);
     uint16_t packed_crc = fs_utl::READ_BE_UINT16(packed_data + 14);
@@ -299,21 +330,29 @@ rnc::RncRetCode rnc::unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t
     if (crc(input, input_end - input) != packed_crc)
         return kPackedCrcError;
 
-    BitStream bit_stream;
+    BitStream bit_stream{ };
+    bit_stream.end = input_end;
 
     bitReadInit(bit_stream, input);
     bitAdvance(bit_stream, 2, input);   // Discard first two bits
 
     // Process compressed chunks
-    HuffmanTable raw_huff_tbl, dist_huff_tbl, len_huff_tbl;
+    HuffmanTable raw_huff_tbl{ };
+    HuffmanTable dist_huff_tbl{ };
+    HuffmanTable len_huff_tbl{ };
     int length, position;
     uint32_t ch_count;
     while (output < output_end) {
+        const auto* chunkStart = output;
         readHuffmanTable(raw_huff_tbl, bit_stream, input);
         readHuffmanTable(dist_huff_tbl, bit_stream, input);
         readHuffmanTable(len_huff_tbl, bit_stream, input);
 
         ch_count = bitRead(bit_stream, 0xffff, 16, input);
+        if ( !ch_count )
+        {
+            return kHufDecodeError;
+        }
 
         while (1) {
             length = readHuffmanData(raw_huff_tbl, bit_stream, input,
@@ -322,12 +361,22 @@ rnc::RncRetCode rnc::unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t
                 return kHufDecodeError;
 
             if (length) {
+                if ( input > input_end ||
+                     static_cast<size_t>( length ) > static_cast<size_t>( input_end - input ) ||
+                     static_cast<size_t>( length ) > static_cast<size_t>( output_end - output ) )
+                {
+                    return kFileSizeMismatch;
+                }
                 while (length--)
                     *output++ = *input++;
-                if ((input + 1) < input_end)
+                if ( input_end - input >= 2 )
+                {
                     bitReadFix(bit_stream, input);
-                else
+                }
+                else if ( input < input_end )
+                {
                     bitReadFix8(bit_stream, input);
+                }
             }
 
             if (--ch_count <= 0)
@@ -343,6 +392,12 @@ rnc::RncRetCode rnc::unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t
             if (length == -1)
                 return kHufDecodeError;
 
+            if ( position < 0 || length < 0 ||
+                 static_cast<size_t>( position ) >= static_cast<size_t>( output - unpacked_data ) ||
+                 static_cast<size_t>( length ) + 2 > static_cast<size_t>( output_end - output ) )
+            {
+                return kFileSizeMismatch;
+            }
             position += 1;
             length += 2;
 
@@ -350,6 +405,10 @@ rnc::RncRetCode rnc::unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t
                 *output = output[-position];
                 output++;
             }
+        }
+        if ( output == chunkStart )
+        {
+            return kHufDecodeError;
         }
     }
 
@@ -364,4 +423,9 @@ rnc::RncRetCode rnc::unpack(uint8_t *packed_data, uint8_t *unpacked_data, size_t
     outLength = output_length;
 
     return kOk;
+}
+catch ( rnc::RncRetCode error )
+{
+    outLength = 0;
+    return error;
 }

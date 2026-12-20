@@ -79,7 +79,7 @@ bool Agent::saveToFile(fs_utl::PortableFile &file) {
         }
     }
     // Weapons
-    nb = numWeapons();
+    nb = fs_utl::checkedNarrow<int>( numWeapons( ) );
     file.write32(nb);
     for (int wIndex = 0; wIndex < numWeapons(); wIndex++) {
         WeaponInstance *pWinst = weapon(wIndex);
@@ -106,7 +106,7 @@ bool Agent::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::FormatVersi
     // active
     active_ = infile.read8b();
     // health : not used
-    int health = infile.read32();
+    infile.read32( );
 
     return true;
 }

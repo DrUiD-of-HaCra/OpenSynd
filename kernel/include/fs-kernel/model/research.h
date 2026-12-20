@@ -88,7 +88,9 @@ public:
     void suspend() { status_ = SUSPENDED; }
     int getProjectedHour() { return projectedHour_; }
     std::list<ProgressPoint> &getProgressList() { return progressList_; }
-    int updateProgression(short hour, int budget);
+
+    // Advance research by the elapsed campaign time.
+    int updateProgression( int hour, int budget );
     //! Boost research with an existing weapon
     void improve(Weapon *pWeapon);
 

@@ -26,15 +26,15 @@
 #define SYSTEM_H
 
 #include <memory>
+#include "fs-utils/environment.h"
 
 #include "fs-utils/common.h"
-#include "fs-utils/environment.h"
-#include "fs-engine/gfx/flatlight.h"
 #include "fs-utils/misc/singleton.h"
 #include "fs-engine/enginecommon.h"
 #include "fs-engine/io/keys.h"
 #include "fs-engine/sound/audio.h"
 #include "fs-engine/gfx/fstexture.h"
+#include "fs-engine/gfx/flatlight.h"
 
 class Sprite;
 
@@ -46,8 +46,8 @@ enum FS_EventType {
     EVT_MSE_MOTION = 2,    // Mouse motion
     EVT_MSE_UP = 3,
     EVT_MSE_DOWN = 4,
-    EVT_KEY_DOWN = 5,
-    EVT_MSE_WHEEL = 6
+    EVT_MSE_WHEEL = 6,
+    EVT_KEY_DOWN = 5
 };
 
 /** The "quit requested" event */
@@ -69,9 +69,12 @@ struct FS_MouseButtonEvent {
     int keyMods;
 };
 
-struct FS_MouseWheelEvent {
+struct FS_MouseWheelEvent
+{
     FS_EventType type;
-    int x, y, steps;
+    int x;
+    int y;
+    int steps;
 };
 
 struct FS_KeyEvent {
@@ -100,8 +103,9 @@ public:
 
     virtual ~System() {}
 
-    virtual void initialize(bool fullscreen, int windowScale = 1, bool freeScaling = false,
-                            int windowWidth = kScreenWidth, int windowHeight = kScreenHeight) = 0;
+    // Initialize the platform display with the requested window settings.
+    virtual void initialize( bool fullscreen, int windowScale = 1, bool freeScaling = false,
+                             int windowWidth = kScreenWidth, int windowHeight = kScreenHeight ) = 0;
 
     // Apply display preferences without recreating the game or its renderer.
     virtual bool applyDisplaySettings( bool, int, bool, int, int )
@@ -112,11 +116,16 @@ public:
     // Display an error message in a visible way for the user
     virtual void showError(const char *errorMsg) = 0;
 
-    // Begin rendering the mission map into a separate zoomable target.
-    virtual bool beginMapView( int, int ) { return false; }
+    // Prepare the map rendering target for this view.
+    virtual bool beginMapView( int, int, double )
+    {
+        return true;
+    }
 
-    // Composite the map while keeping the HUD at native resolution.
-    virtual void endMapView( double ) { }
+    // Finish the map rendering pass.
+    virtual void endMapView( )
+    {
+    }
 
     // Prepare the per-pixel lighting buffers for the frame.
     virtual bool beginFlatLighting( )
@@ -209,15 +218,34 @@ public:
     virtual void usePointerYellowCursor() = 0;
     virtual void useTargetCursor() = 0;
     virtual void useTargetRedCursor() = 0;
+
     //! Gameplay cooldown ring: 0..1 progress, negative hides it outside gameplay.
-    // Advance the HUD fade by the elapsed mission time.
-    virtual void advanceCursorTime( uint32_t ) { }
-    virtual void setTargetReadiness(double) {}
+    virtual void setTargetReadiness( double )
+    {
+    }
     virtual void usePickupCursor() = 0;
 
     virtual int getKeyModState() = 0;
 
     virtual bool isKeyModStatePressed(const int keyMod) = 0;
+
+    //! Held camera controls, independent of OS key repeat. Zero while editing text.
+    virtual Point2D cameraPanDirection( )
+    {
+        return { 0, 0 };
+    }
+
+    // Check whether the current input state allows camera movement.
+    virtual bool acceptsCameraInput( )
+    {
+        return true;
+    }
+
+    //! Pointer is inside this window, including presentation bars.
+    virtual bool hasMouseFocus( )
+    {
+        return true;
+    }
 
     //! Call this method to activate the text event
     virtual void startReceiveText() = 0;

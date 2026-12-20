@@ -23,14 +23,18 @@
  * 
  */
 
-#include "fs-engine/appcontext.h"
+#include "fs-utils/debug/debug.h"
 #include "fs-kernel/model/mission.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
 #include <string>
-#include <random>
+#include "fs-utils/misc/simulationrandom.h"
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include "fs-engine/appcontext.h"
 
 #include "fs-utils/log/log.h"
 #include "fs-engine/events/event.h"
@@ -41,8 +45,8 @@
 #include "fs-kernel/model/squad.h"
 
 namespace {
-    // Générateur de nombres aléatoires thread-safe
-    thread_local std::mt19937 rng(std::random_device{}());
+// GĂ©nĂ©rateur de nombres alĂ©atoires thread-safe
+// Simulation RNG is shared with deterministic command recordings.
 }
 
 namespace fs_knl {
@@ -88,7 +92,98 @@ Mission::Mission(const LevelData::MapInfos & map_infos, Map *pMap) :
     max_y_ = fs_utl::READ_LE_UINT16(map_infos.max_y) / 2;
     cur_objective_ = 0;
     p_minimap_ = NULL;
+    p_map_ = nullptr;
     set_map(pMap);
+}
+
+// Collect mission state for the world diagnostics.
+fs_utl::WorldSnapshot Mission::debugWorldSnapshot( )
+{
+    fs_utl::WorldSnapshot world;
+    if ( testLevel_ )
+    {
+        world.name = "Test level";
+    }
+    auto* map = get_map( );
+    world.available = map != nullptr;
+    world.missionId = this->sourceMissionId( );
+    world.mapId = this->mapId( );
+    world.paletteId = this->sourcePaletteId( );
+    if ( map )
+    {
+        world.x = map->maxX( );
+        world.y = map->maxY( );
+        world.z = map->maxZ( );
+        world.width = map->width( );
+        world.height = map->height( );
+    }
+    world.minX = this->minX( );
+    world.minY = this->minY( );
+    world.maxX = this->maxX( );
+    world.maxY = this->maxY( );
+    world.status = static_cast<int>( this->getStatus( ) );
+    world.total = this->numPeds( );
+    auto path = [&]( fs_knl::ShootableMovableMapObject* object )
+    {
+        world.routeRequests += object->pathDebug( ).requests;
+        if ( !object->isDead( ) )
+        {
+            world.routes += object->hasDestination( );
+            world.failed +=
+                object->pathDebug( ).result == fs_knl::ShootableMovableMapObject::PathDebug::Result::Failed;
+        }
+    };
+    for ( size_t i = 0; i < this->numPeds( ); ++i )
+    {
+        auto* ped = this->ped( i );
+        path( ped );
+        if ( ped->isDead( ) )
+        {
+            ++world.dead;
+            continue;
+        }
+        ++world.alive;
+        world.ours += ped->isOurAgent( );
+        world.persuaded += ped->isPersuaded( );
+        size_t type = 5;
+        switch ( ped->type( ) )
+        {
+            case fs_knl::PedInstance::kPedTypeCivilian:
+                type = 0;
+                break;
+            case fs_knl::PedInstance::kPedTypeAgent:
+                type = 1;
+                break;
+            case fs_knl::PedInstance::kPedTypePolice:
+                type = 2;
+                break;
+            case fs_knl::PedInstance::kPedTypeGuard:
+                type = 3;
+                break;
+            case fs_knl::PedInstance::kPedTypeCriminal:
+                type = 4;
+                break;
+        }
+        ++world.types[type];
+    }
+    for ( size_t i = 0; i < this->numVehicles( ); ++i )
+    {
+        auto* vehicle = this->vehicle( i );
+        path( vehicle );
+        if ( vehicle->isDead( ) )
+        {
+            ++world.deadVehicles;
+        }
+        else
+        {
+            ++world.vehicles;
+        }
+    }
+    world.statics = this->numStatics( );
+    world.weapons = this->numWeaponsOnGround( );
+    world.effects = this->numSfxObjects( );
+    world.projectiles = this->numProjectiles( );
+    return world;
 }
 
 Mission::~Mission()
@@ -97,8 +192,13 @@ Mission::~Mission()
         delete vehicles_[i];
     for (unsigned int i = 0; i < peds_.size(); i++)
         delete peds_[i];
-    for (unsigned int i = 0; i < weaponsOnGround_.size(); i++)
+    if ( !testLevel_ )
+    {
+        for ( unsigned int i = 0; i < weaponsOnGround_.size( ); i++ )
+        {
         delete weaponsOnGround_[i];
+        }
+    }
     
     sfx_objects_.clear();
     projectileShots_.clear();
@@ -226,7 +326,7 @@ std::pair<int, int> Mission::findTopTwoWeapons(const std::vector<Weapon*>& weapo
  * @param bomb Pointer to a bomb weapon (can be nullptr if not available).
  */
 void Mission::assignWeaponsToEnemyAgents(const std::vector<Weapon*>& weapons, Weapon* bomb) {
-    std::uniform_int_distribution<int> distribution(0, 255);
+
 
     auto [indexBest, indexSecond] = findTopTwoWeapons(weapons);
 
@@ -235,7 +335,8 @@ void Mission::assignWeaponsToEnemyAgents(const std::vector<Weapon*>& weapons, We
         if (ped->objGroupDef() == PedInstance::og_dmAgent && ped->numWeapons() == 0) {
             int indexToGive = indexBest;
 
-            if (indexSecond != -1 && distribution(rng) > 200) {
+            if ( indexSecond != -1 && (fs_utl::simulationRandom( ) % 256) > 200 )
+            {
                 indexToGive = indexSecond;
             }
 
@@ -271,6 +372,10 @@ void Mission::start(WeaponManager& weaponMgr) {
     cur_objective_ = 0;
 
     // Get available weapons
+    if ( testLevel_ )
+    {
+        return;
+    } // The test scenario supplies an exact inventory.
     std::vector<Weapon*> availableWeapons;
     weaponMgr.getAvailable(kDmgTypeBullet, availableWeapons);
 
@@ -287,29 +392,153 @@ void Mission::start(WeaponManager& weaponMgr) {
  * @param elapsed 
  * @param diff 
  */
-void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
-    const bool wasRunning = isRunning( );
-    for (auto it = sfx_objects_.begin(); it != sfx_objects_.end(); ) {
-        auto& sfx = *it;
-
-        sfx->animate(diff);
-
-        if (sfx->sfxLifeOver()) {
-            it = sfx_objects_.erase(it);
-        } else {
-            ++it;
+void Mission::separatePeds( uint32_t elapsed )
+{
+    if ( !elapsed || !g_Ctx.softPedCollision( ) || !mdpoints_ || !mtsurfaces_ )
+    {
+        return;
+    }
+    auto openGround = [&]( const TilePoint& point )
+    {
+        if ( point.tx < 0 || point.ty < 0 || point.tz < 0 || point.tx >= mmax_x_ || point.ty >= mmax_y_ ||
+             point.tz >= mmax_z_ || point.oz != 0 )
+        {
+            return false;
+        }
+        const int index = point.tx + point.ty * mmax_x_ + point.tz * mmax_m_xy;
+        const auto& node = mdpoints_[index];
+        const auto surface = mtsurfaces_[index];
+        return (node.bfNodeDesc & m_fdWalkable) && node.dirm == 0xff && !node.dirh && !node.dirl &&
+               !(surface >= 1 && surface <= 4);
+    };
+    struct Body
+    {
+        PedInstance* ped;
+        TilePoint point;
+        double x = 0;
+        double y = 0;
+    };
+    std::vector<Body> bodies;
+    std::unordered_map<int, std::vector<size_t>> cells;
+    for ( auto* ped : peds_ )
+    {
+        if ( !ped->isAlive( ) || ped->inVehicle( ) || !ped->isDrawable( ) ||
+             ped->isState( PedInstance::pa_smHit ) ||
+             (ped->currentAction( ) && ped->currentAction( )->isExclusive( )) ||
+             !openGround( ped->position( ) ) )
+        {
+            continue;
+        }
+        const auto point = ped->position( );
+        cells[point.tx + point.ty * mmax_x_ + point.tz * mmax_m_xy].push_back( bodies.size( ) );
+        bodies.push_back( { ped, point } );
+    }
+    const double strength = 1.0 - std::exp( -static_cast<double>( elapsed ) / 120.0 );
+    constexpr double spacing = 64.0; // local model: one quarter of a tile
+    for ( size_t i = 0; i < bodies.size( ); ++i )
+    {
+        auto& a = bodies[i];
+        for ( int y = std::max( 0, a.point.ty - 1 ); y <= std::min( mmax_y_ - 1, a.point.ty + 1 ); ++y )
+        {
+            for ( int x = std::max( 0, a.point.tx - 1 ); x <= std::min( mmax_x_ - 1, a.point.tx + 1 ); ++x )
+            {
+                const auto found = cells.find( x + y * mmax_x_ + a.point.tz * mmax_m_xy );
+                if ( found == cells.end( ) )
+                {
+                    continue;
+                }
+                for ( const auto j : found->second )
+                {
+                    if ( j <= i )
+                    {
+                        continue;
+                    }
+                    auto& b = bodies[j];
+                    double dx =
+                        static_cast<double>( (a.point.tx-b.point.tx) * 256 + a.point.ox - b.point.ox );
+                    double dy =
+                        static_cast<double>( (a.point.ty-b.point.ty) * 256 + a.point.oy - b.point.oy );
+                    const double distance = std::hypot( dx, dy );
+                    if ( distance >= spacing )
+                    {
+                        continue;
+                    }
+                    if ( distance == 0 )
+                    {
+                        // Deterministic directions spread coincident groups in
+                        // two dimensions rather than forming a single line.
+                        const double angle =
+                            static_cast<double>( (i * 3 + j * 5) % 8 ) * 0.7853981633974483;
+                        dx = std::cos( angle );
+                        dy = std::sin( angle );
+                    }
+                    const double push =
+                        (spacing-distance) * 0.5 * strength / (distance == 0 ? 1 : distance);
+                    a.x += dx * push;
+                    a.y += dy * push;
+                    b.x -= dx * push;
+                    b.y -= dy * push;
+                }
+            }
         }
     }
+    // Apply once from the snapshot, bounded even in a dense crowd. Never push
+    // into a wall, stair, other floor, or a partially connected corner.
+    for ( auto& body : bodies )
+    {
+        const double scale = std::min( 1.0, 16.0 / std::max( 1.0, std::hypot( body.x, body.y ) ) );
+        const int x = body.point.tx * 256 + body.point.ox + static_cast<int>( std::round( body.x * scale ) );
+        const int y = body.point.ty * 256 + body.point.oy + static_cast<int>( std::round( body.y * scale ) );
+        if ( x < 0 || y < 0 )
+        {
+            continue;
+        }
+        TilePoint point( x / 256, y / 256, body.point.tz, x % 256, y % 256 );
+        if ( openGround( point ) )
+        {
+            body.ped->setPosition( point.tx, point.ty, point.tz, point.ox, point.oy, 0 );
+        }
+    }
+}
 
+// Advance the mission simulation by the elapsed time.
+void Mission::handleTick( uint32_t elapsed, uint32_t diff )
+{
+    const bool wasRunning = isRunning( );
+    {
+        fs_utl::DebugScope effects( fs_utl::Metric::Projectiles );
+        for ( auto it = sfx_objects_.begin( ); it != sfx_objects_.end( ); )
+        {
+            auto& sfx = *it;
+
+            sfx->animate( diff );
+
+            if ( sfx->sfxLifeOver( ) )
+            {
+                it = sfx_objects_.erase( it );
+            }
+            else
+            {
+                ++it;
+            }
+        }
+    }
     for (fs_knl::PedInstance *pPed : peds_) {
         pPed->animate(diff);
-        if (wasRunning && !isRunning()) return;
+        if ( wasRunning && !isRunning( ) )
+        {
+            return;
+        }
     }
+    separatePeds( diff );
 
-    for (fs_knl::Vehicle *pVehicle : vehicles_) {
-        pVehicle->animate(diff);
+    {
+        fs_utl::DebugScope movement( fs_utl::Metric::Actions );
+        for ( fs_knl::Vehicle* pVehicle : vehicles_ )
+        {
+            pVehicle->animate( diff );
+        }
     }
-
     for (fs_knl::WeaponInstance *pWeapon : weaponsOnGround_) {
         pWeapon->animate(diff);
     }
@@ -318,6 +547,7 @@ void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
         pStatics->animate(elapsed);
     }
 
+    fs_utl::DebugScope projectiles( fs_utl::Metric::Projectiles );
     for (auto it = projectileShots_.begin(); it != projectileShots_.end(); ) {
         auto& projectileShot = *it;
 
@@ -336,6 +566,19 @@ void Mission::handleTick(uint32_t elapsed, uint32_t diff) {
  * Checks if objectives are completed or failed and updates
  * mission status.
  */
+bool Mission::isActiveObjectiveTarget( const MapObject* object ) const
+{
+    for ( auto* objective : objectives_ )
+    {
+        auto* targeted = dynamic_cast<TargetObjective*>( objective );
+        if ( targeted && targeted->status == kStarted && targeted->target( ) == object )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Check whether any mission objective references this entity.
 bool Mission::isObjectiveTarget( const MapObject* object ) const
 {
@@ -352,7 +595,11 @@ bool Mission::isObjectiveTarget( const MapObject* object ) const
 
 void Mission::checkObjectives() {
     // A scenario may already have ended the mission during actor updates.
-    if (!isRunning()) return;
+    if ( !isRunning( ) )
+    {
+        return;
+    }
+    fs_utl::DebugScope scope( fs_utl::Metric::Objectives );
     // We only check the current objective
     if (cur_objective_ < objectives_.size()) {
         ObjectiveDesc * pObj = objectives_[cur_objective_];
@@ -406,7 +653,7 @@ void Mission::updateStats() {
         PedInstance *p = peds_[i];
         // TODO: influence country happiness with number of killed overall
         // civilians+police, more killed less happy
-        // TODO: add money per every persuaded non-agent ped
+        // Campaign settlement pays the local provisional persuasion reward.
         if (p->isDead()) {
             switch (p->type()) {
                 case PedInstance::kPedTypeAgent:
@@ -540,6 +787,18 @@ bool Mission::isStairs(uint8_t thisTile) {
  *
  */
 bool Mission::setSurfaces() {
+    struct GraphTiming
+    {
+        fs_utl::DebugClock::time_point start = fs_utl::DebugClock::now( );
+
+        // Submit the elapsed time for this navigation measurement.
+        ~GraphTiming( )
+        {
+            const double ms =
+                std::chrono::duration<double, std::milli>( fs_utl::DebugClock::now( ) - start ).count( );
+            FSINFO( Log::k_FLG_GAME, "Mission", "setSurfaces", ("Navigation graph build: %.3f ms", ms) );
+        }
+    } graphTiming;
     // TODO: tiles walkdata type 0x0D are quiet special, and they
     // are not handled correctly, these correction and and adjustings
     // can create additional speed drain, as such I didn't
@@ -550,13 +809,17 @@ bool Mission::setSurfaces() {
     LOG(Log::k_FLG_GAME, "Mission", "setSurfaces", ("Starting surfaces creation"));
 
     clrSurfaces();
+    if ( mmax_x_ <= 0 || mmax_x_ > 256 || mmax_y_ <= 0 || mmax_y_ > 256 || mmax_z_ <= 0 || mmax_z_ > 129 )
+    {
+        return false;
+    }
     int mmax_m_all = mmax_x_ * mmax_y_ * mmax_z_;
     //mtsurfaces_ = (uint8_t *)malloc(mmax_m_all * sizeof(uint8_t));
-    mtsurfaces_ = new uint8_t[mmax_m_all];
+    mtsurfaces_ = new ( std::nothrow ) uint8_t[mmax_m_all];
     //mdpoints_ = (floodPointDesc *)malloc(mmax_m_all * sizeof(floodPointDesc));
-    mdpoints_ = new floodPointDesc[mmax_m_all];
+    mdpoints_ = new ( std::nothrow ) floodPointDesc[mmax_m_all];
     //mdpoints_cp_ = (floodPointDesc *)malloc(mmax_m_all * sizeof(floodPointDesc));
-    mdpoints_cp_ = new floodPointDesc[mmax_m_all];
+    mdpoints_cp_ = new ( std::nothrow ) floodPointDesc[mmax_m_all];
     if(mtsurfaces_ == NULL || mdpoints_ == NULL || mdpoints_cp_ == NULL) {
         clrSurfaces();
         FSERR(Log::k_FLG_GAME, "Mission", "setSurfaces", ("Memory allocation error\n"));
@@ -2349,7 +2612,10 @@ void Mission::clrSurfaces() {
  */
 bool Mission::getWalkable(TilePoint &mtp) {
     bool gotit = false;
-    int bx, by, box, boy;
+    int bx = 0;
+    int by = 0;
+    int box = 0;
+    int boy = 0;
     int bz = mmax_z_;
     unsigned int cindx;
     unsigned char twd;
@@ -2569,9 +2835,14 @@ bool Mission::getWalkableClosestByZ(TilePoint &mtp) {
 * This function looks for blockers - statics, vehicles, peds, weapons
 */
 MapObject * Mission::checkBlockedByObject(WorldPoint * pStartPt, WorldPoint * pEndPt,
-        double *dist, const ShootableMapObject *pOrigin, bool ignorePlayerTeam) {
+        double* dist,
+                                          const ShootableMapObject* pOrigin, bool ignorePlayerTeam )
+{
     // There is no flight segment to intersect when origin equals endpoint.
-    if (*dist <= 0) return nullptr;
+    if ( *dist <= 0 )
+    {
+        return nullptr;
+    }
     // TODO: calculating closest blocker first? (start point can be closer though)
     double inc_xyz[3];
     inc_xyz[0] = (pEndPt->x - pStartPt->x) / (*dist);
@@ -2630,7 +2901,10 @@ MapObject * Mission::checkBlockedByObject(WorldPoint * pStartPt, WorldPoint * pE
     }
 
     for (PedInstance *pPed : peds_) {
-        if (ignorePlayerTeam && pPed->isPlayerTeam()) continue;
+        if ( ignorePlayerTeam && pPed->isPlayerTeam( ) )
+        {
+            continue;
+        }
         if (pPed->isAlive() && pPed != pOrigin && !pPed->isInVehicle()) {
             if (pPed->isBlocker(&copyStartPt, &copyEndPt, inc_xyz)) {
                 int cx = pStartPt->x - copyStartPt.x;
@@ -2826,6 +3100,63 @@ uint8_t Mission::checkBlockedByTile(const WorldPoint & originPosW, WorldPoint *p
     return block_mask;
 }
 
+// Sample the visible shooting range around the pedestrian.
+std::vector<WorldPoint> Mission::shootingVisibilityContour( PedInstance* ped, double range )
+{
+    std::vector<WorldPoint> contour;
+    if ( !ped || !mtsurfaces_ || !std::isfinite( range ) || range <= 0 || mmax_x_ <= 0 || mmax_y_ <= 0 ||
+         mmax_z_ <= 0 )
+    {
+        return contour;
+    }
+    WorldPoint origin( ped->position( ) );
+    origin.z += ped->sizeZ( ) >> 1;
+    const int xmax = mmax_x_ * 256 - 1;
+    const int ymax = mmax_y_ * 256 - 1;
+    if ( origin.x < 0 || origin.y < 0 || origin.x > xmax || origin.y > ymax || origin.z < 0 ||
+         origin.z > (mmax_z_-1) * 128 )
+    {
+        return contour;
+    }
+    constexpr int rays = 256;
+    contour.reserve( rays + 1 );
+    for ( int i = 0; i < rays; ++i )
+    {
+        const double angle = i * 2.0 * fs_utl::kPI / rays;
+        const double dx = std::sin( angle );
+        const double dy = std::cos( angle );
+        double distance = range;
+        // Clip along the ray, preserving direction, before calling the collision API.
+        if ( dx > 0 )
+        {
+            distance = std::min( distance, (xmax-origin.x) / dx );
+        }
+        else if ( dx < 0 )
+        {
+            distance = std::min( distance, -origin.x / dx );
+        }
+        if ( dy > 0 )
+        {
+            distance = std::min( distance, (ymax-origin.y) / dy );
+        }
+        else if ( dy < 0 )
+        {
+            distance = std::min( distance, -origin.y / dy );
+        }
+        WorldPoint end = origin;
+        end.x = std::clamp( static_cast<int>( std::lround( origin.x + dx * distance ) ), 0, xmax );
+        end.y = std::clamp( static_cast<int>( std::lround( origin.y + dy * distance ) ), 0, ymax );
+        if ( end.x != origin.x || end.y != origin.y )
+        {
+            ShootableMapObject* hit = nullptr;
+            checkIfBlockersInShootingLine( origin, &hit, &end, true, false, range, nullptr, ped );
+        }
+        contour.push_back( end );
+    }
+    contour.push_back( contour.front( ) );
+    return contour;
+}
+
 /*!
  * \param originLoc
  * \param pTarget
@@ -2847,7 +3178,9 @@ uint8_t Mission::checkBlockedByTile(const WorldPoint & originPosW, WorldPoint *p
 */
 uint8_t Mission::checkIfBlockersInShootingLine(const WorldPoint & originLoc, ShootableMapObject ** pTarget,
     WorldPoint *pTargetPosW, bool setBlocker, bool checkTileOnly, double maxr,
-    double * distTo, const ShootableMapObject *pOrigin, std::optional<bool> playerShot)
+    double* distTo,
+                                                const ShootableMapObject* pOrigin,
+                                                std::optional<bool> playerShot )
 {
     // search for a tile blocking the path towards the target
     // tmpPosW will hold the updated position after that search
@@ -2880,10 +3213,11 @@ uint8_t Mission::checkIfBlockersInShootingLine(const WorldPoint & originLoc, Sho
     int dy = tmpPosW.y - originLoc.y;
     int dz = tmpPosW.z - originLoc.z;
     double distToBlocker = sqrt((double)(dx * dx + dy * dy + dz * dz));
-    const bool fromPlayer = playerShot.value_or(pOrigin && pOrigin->is(MapObject::kNaturePed) &&
-        static_cast<const PedInstance*>(pOrigin)->isPlayerTeam());
-    const bool ignoreTeam = fromPlayer && !g_Ctx.friendlyFire();
-    MapObject *blockerObj = checkBlockedByObject(&tmpOrigin, &tmpEnd, &distToBlocker, pOrigin, ignoreTeam);
+    const bool fromPlayer =
+        playerShot.value_or( pOrigin && pOrigin->is( MapObject::kNaturePed ) &&
+                             static_cast<const PedInstance*>( pOrigin )->isPlayerTeam( ) );
+    const bool ignoreTeam = fromPlayer && !g_Ctx.friendlyFire( );
+    MapObject* blockerObj = checkBlockedByObject( &tmpOrigin, &tmpEnd, &distToBlocker, pOrigin, ignoreTeam );
 
     if (blockerObj) {
         if (bfBlockerFound == 1)
@@ -2927,6 +3261,7 @@ uint8_t Mission::checkIfBlockersInShootingLine(const WorldPoint & originLoc, Sho
  * \return 0 if a path exists, else path does not exist so length is not set.
  */
 uint8_t Mission::getPathLengthBetween(PedInstance *pPed, ShootableMapObject* objectToReach, double maxLength, double *length) {
+    fs_utl::DebugScope scope( fs_utl::Metric::Pathfinding );
     WorldPoint cur_xyz(pPed->position());
     cur_xyz.z += (pPed->sizeZ() >> 1);
     // TODO : it's not inRangeCPos that must be called but a method for path calculation
@@ -2952,7 +3287,10 @@ SurfaceType Mission::surfaceAt(int x, int y, int z) const
 
 bool Mission::getShootableTile(TilePoint *pLocT) {
     bool gotIt = false;
-    int bx, by, box, boy;
+    int bx = 0;
+    int by = 0;
+    int box = 0;
+    int boy = 0;
     int bz = mmax_z_;
 
     while (bz-- > 0 && !gotIt) {

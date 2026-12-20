@@ -231,20 +231,36 @@ protected:
 };
 
 // Local post-kill pause, approach and safe weapon exchange for enemy agents.
-class AgentLootAction : public MovementAction {
+class AgentLootAction : public MovementAction
+{
 public:
-    explicit AgentLootAction(const WorldPoint &center);
-    bool suspend(PedInstance *ped) override;
+
+    // Prepare the search for equipment near the defeated target.
+    explicit AgentLootAction( const WorldPoint& center );
+
+    // Suspend the attempt to collect equipment.
+    bool suspend( PedInstance* ped ) override;
+
 protected:
-    void doStart(Mission *mission, PedInstance *ped) override;
-    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+
+    // Begin the timed looting action.
+    void doStart( Mission* mission, PedInstance* ped ) override;
+
+    // Advance the search, approach and equipment exchange.
+    bool doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped ) override;
+
 private:
     WorldPoint center_;
-    uint32_t pauseMs_ = 1000, travelMs_ = 30000;
+    uint32_t pauseMs_ = 1000;
+    uint32_t travelMs_ = 30000;
     uint16_t weaponId_ = 0;
     bool travelling_ = false;
-    bool eligible(PedInstance *ped, WeaponInstance *candidate, WeaponInstance **replacement);
-    void finish(PedInstance *ped);
+
+    // Decide whether the candidate weapon is an eligible upgrade.
+    bool eligible( PedInstance* ped, WeaponInstance* candidate, WeaponInstance** replacement );
+
+    // Finish the attempt to collect equipment.
+    void finish( PedInstance* ped );
 };
 
 /*!
@@ -253,7 +269,14 @@ private:
 class WalkAction : public MovementAction {
 public:
     //! Walt to given point
-    WalkAction( const TilePoint &locT, bool formation = false );
+    WalkAction( const TilePoint& locT, bool formation = false );
+
+    // Set the direction to face at the end of the walk.
+    void faceOnArrival( int dx, int dy )
+    {
+        facingX_ = dx;
+        facingY_ = dy;
+    }
     //! Walk to given object
     WalkAction(ShootableMapObject *smo);
 
@@ -270,6 +293,9 @@ protected:
     /*! Where to walk to.*/
     TilePoint destLocT_;
     bool formation_ = false;
+    bool motionStarted_ = false;
+    int facingX_ = 0;
+    int facingY_ = 0;
 };
 
 /*!
@@ -288,7 +314,12 @@ public:
     WalkToDirectionAction();
 
     void setMaxDistanceToWalk(int distance) { maxDistanceToWalk_ = distance; }
-    bool isFreeWalk() const { return destLocW_.x == -1 && maxDistanceToWalk_ == 0; }
+
+    // Check whether the action follows a free walking direction.
+    bool isFreeWalk( ) const
+    {
+        return destLocW_.x == -1 && maxDistanceToWalk_ == 0;
+    }
     //! Suspend action
     bool suspend(PedInstance *pPed);
 protected:
@@ -333,32 +364,66 @@ protected:
 };
 
 //! DOS scenario 8 scans one row of a 5 by 7 cell rectangle per update.
-class ScriptGridTriggerAction : public MovementAction {
+class ScriptGridTriggerAction : public MovementAction
+{
 public:
-    ScriptGridTriggerAction(int x, int y, int z) :
-        MovementAction(kActTypeUndefined, false, true), x_(x), y_(y), z_(z) {}
-    void reset() override { MovementAction::reset(); row_ = 0; }
+
+    // Initialize the script's position trigger.
+    ScriptGridTriggerAction( int x, int y, int z )
+        : MovementAction( kActTypeUndefined, false, true ), x_( x ), y_( y ), z_( z )
+    {
+    }
+
+    // Reset the state of the position trigger.
+    void reset( ) override
+    {
+        MovementAction::reset( );
+        row_ = 0;
+    }
+
 protected:
-    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+
+    // Check whether the script's position trigger has fired.
+    bool doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped ) override;
+
 private:
-    int x_, y_, z_;
+    int x_;
+    int y_;
+    int z_;
     int row_ = 0;
 };
 
-class ScriptLeaveVehicleAction : public MovementAction {
+class ScriptLeaveVehicleAction : public MovementAction
+{
 public:
-    ScriptLeaveVehicleAction() : MovementAction(kActTypeUndefined, false, true) {}
+
+    // Create the scripted order to leave the vehicle.
+    ScriptLeaveVehicleAction( ) : MovementAction( kActTypeUndefined, false, true )
+    {
+    }
+
 protected:
-    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+
+    // Advance the scripted exit from the vehicle.
+    bool doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped ) override;
 };
 
 //! Scenario 7/11 ends the mission rather than merely ending an actor's route.
-class ScriptMissionEndAction : public MovementAction {
+class ScriptMissionEndAction : public MovementAction
+{
 public:
-    explicit ScriptMissionEndAction(bool success) :
-        MovementAction(kActTypeUndefined, false, true), success_(success) {}
+
+    // Create the scripted mission-ending action.
+    explicit ScriptMissionEndAction( bool success )
+        : MovementAction( kActTypeUndefined, false, true ), success_( success )
+    {
+    }
+
 protected:
-    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+
+    // Apply the scripted mission ending.
+    bool doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped ) override;
+
 private:
     bool success_;
 };
@@ -506,33 +571,61 @@ protected:
     Vehicle *pVehicle_;
 };
 
-class HijackVehicleAction : public MovementAction {
+class HijackVehicleAction : public MovementAction
+{
 public:
-    explicit HijackVehicleAction(GenericCar *car);
+
+    // Prepare the order to approach and take over the vehicle.
+    explicit HijackVehicleAction( GenericCar* car );
+
 protected:
-    void doStart(Mission *mission, PedInstance *ped) override;
-    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+
+    // Begin approaching the vehicle door.
+    void doStart( Mission* mission, PedInstance* ped ) override;
+
+    // Advance the approach and transfer of the driver's seat.
+    bool doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped ) override;
+
 private:
-    bool planApproach(Mission *mission, PedInstance *ped);
-    GenericCar *car_;
+
+    // Find a reachable position beside the vehicle door.
+    bool planApproach( Mission* mission, PedInstance* ped );
+    GenericCar* car_;
     TilePoint door_;
     WorldPoint carPosition_;
-    uint32_t elapsedMs_ = 0, replanMs_ = 0;
+    uint32_t elapsedMs_ = 0;
+    uint32_t replanMs_ = 0;
 };
 
 //! Nonlethal removal, fall, get-up, then a short local fight/flee reaction.
-class EjectedDriverAction : public MovementAction {
+class EjectedDriverAction : public MovementAction
+{
 public:
-    EjectedDriverAction(PedInstance *source, int direction);
-    bool suspend(PedInstance *ped) override;
-    void resume(Mission *mission, PedInstance *ped) override;
+
+    // Prepare the displaced driver's recovery and response.
+    EjectedDriverAction( PedInstance* source, int direction );
+
+    // Suspend the displaced driver's response.
+    bool suspend( PedInstance* ped ) override;
+
+    // Resume the displaced driver's response.
+    void resume( Mission* mission, PedInstance* ped ) override;
+
 protected:
-    void doStart(Mission *mission, PedInstance *ped) override;
-    bool doExecute(uint32_t elapsed, Mission *mission, PedInstance *ped) override;
+
+    // Start the driver's ejection reaction.
+    void doStart( Mission* mission, PedInstance* ped ) override;
+
+    // Advance the driver's fall, recovery and subsequent response.
+    bool doExecute( uint32_t elapsed, Mission* mission, PedInstance* ped ) override;
+
 private:
-    void playPhase(PedInstance *ped);
-    PedInstance *source_;
-    int direction_, phase_ = 0;
+
+    // Play the driver's animation for the current ejection phase.
+    void playPhase( PedInstance* ped );
+    PedInstance* source_;
+    int direction_;
+    int phase_ = 0;
     uint32_t elapsedMs_ = 0;
     double moveCredit_ = 0;
     DirMoveType movement_;
@@ -544,14 +637,23 @@ private:
 class DriveVehicleAction : public MovementAction {
 public:
     DriveVehicleAction(GenericCar *pVehicle, const TilePoint &dest);
-    bool suspend(PedInstance *pPed) override;
+
+    // Suspend the current driving order.
+    bool suspend( PedInstance* pPed ) override;
 
 protected:
     void doStart(Mission *pMission, PedInstance *pPed);
     bool doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
-    bool startRoute(Mission *pMission);
-    bool tryClearBlockage(Mission *mission, PedInstance *ped);
-    bool clearBlockage(uint32_t elapsed, Mission *mission, PedInstance *ped);
+
+    // Start the driver's route to the requested destination.
+    bool startRoute( Mission* pMission );
+
+    // Check whether the driver can safely clear the blocking vehicle.
+    bool tryClearBlockage( Mission* mission, PedInstance* ped );
+
+    // Advance the driver's response to a blocked route.
+    bool clearBlockage( uint32_t elapsed, Mission* mission, PedInstance* ped );
+
 protected:
     /*! Vehicle to drive.*/
     GenericCar *pVehicle_;
@@ -559,9 +661,15 @@ protected:
     TilePoint dest_;
     TilePoint requestedDest_;
     bool routeStarted_ = false;
-    enum class BlockagePhase { Driving, WalkingOut, Shooting, Returning };
+    enum class BlockagePhase
+    {
+        Driving,
+        WalkingOut,
+        Shooting,
+        Returning
+    };
     BlockagePhase blockagePhase_ = BlockagePhase::Driving;
-    Vehicle *blockageTarget_ = nullptr;
+    Vehicle* blockageTarget_ = nullptr;
     uint32_t blockageTimeMs_ = 0;
     uint32_t blockageRetryMs_ = 0;
 };
@@ -622,7 +730,13 @@ public:
     WaitBeforeShootingAction(PedInstance *pPed);
 
     void setTarget(PedInstance *pPed) { pTarget_ = pPed; }
-    void setImmediate(bool immediate) { immediate_ = immediate; }
+
+    // Set whether shooting can begin without the initial reaction delay.
+    void setImmediate( bool immediate )
+    {
+        immediate_ = immediate;
+    }
+
 protected:
     void doStart(Mission *pMission, PedInstance *pPed);
     bool doExecute(uint32_t elapsed, Mission *pMission, PedInstance *pPed) override;
@@ -798,9 +912,11 @@ public:
     static const uint8 kShootActionSingleShoot;
 
 public:
-    ShootAction(const WorldPoint &aimedAt, WeaponInstance *pWeapon, bool keepMoving = false);
 
-    // Report the fraction of this firing cycle already completed.
+    // Initialize the attack on the requested target.
+    ShootAction( const WorldPoint& aimedAt, WeaponInstance* pWeapon, bool keepMoving = false );
+
+    // Measure progress through the current firing cycle.
     double readiness( ) const;
 
     //! Entry point to execute the action
@@ -816,7 +932,8 @@ protected:
     bool keepMoving_ = false;
     //! Time to wait between two shoot actions
     int timeToWait_ = 0;
-    uint32_t cooldownElapsed_ = 0, cooldownDuration_ = 0;
+    uint32_t cooldownElapsed_ = 0;
+    uint32_t cooldownDuration_ = 0;
 };
 
 /*!

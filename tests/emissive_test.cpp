@@ -2,7 +2,7 @@
 #include "fs-engine/gfx/emissive.h"
 #include "fs-engine/gfx/lightdebug.h"
 #include "fs-engine/gfx/foreground.h"
-#include "fs-engine/gfx/scenelighting.h"
+#include "fs-utils/debug/debug.h"
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -173,7 +173,7 @@ void flamerProjectilePixels( )
     }
     Display display;
     display.open( );
-    auto& c = fs_eng::SceneLighting::instance( );
+    auto& c = fs_utl::DebugConsole::instance( );
     const auto saved = c.lights;
     c.lights.enabled = 1;
     c.lights.ambient = 20;
@@ -518,7 +518,7 @@ void pixels( )
     Display display;
     display.open( );
     auto* renderer = display.renderer( );
-    auto& settings = fs_eng::SceneLighting::instance( ).lights;
+    auto& settings = fs_utl::DebugConsole::instance( ).lights;
     const auto saved = settings;
     settings.shadows = 0;
     settings.ambient = 20;
@@ -815,7 +815,7 @@ void firePhasePrecision( )
 // Run the emissive regression checks.
 int main( )
 {
-    fs_eng::SceneLighting::instance( ).environment.enabled = 0;
+    fs_utl::DebugConsole::instance( ).environment.enabled = 0;
     floatLightPrecision( );
     firePhasePrecision( );
     vehicleHeadlights( );

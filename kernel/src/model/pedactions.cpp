@@ -144,7 +144,7 @@ void PedInstance::addMovementAction(MovementAction *pActionToAdd, bool appendAct
     if (pActionToAdd == NULL) {
         return;
     }
-    cancelAutonomousFire();
+    cancelAutonomousFire( );
 
     if (currentAction_ == NULL) {
         currentAction_ = pActionToAdd;
@@ -321,8 +321,9 @@ void PedInstance::setCurrentActionWithSource(Action::ActionSource source) {
  * \param origin Origin of action
  * \param appendAction If true action is append after all existing actions.
  */
-void PedInstance::addActionWalk( const TilePoint &destPosT, bool appendAction, bool formation ) {
-    WalkAction *action = new WalkAction( destPosT, formation );
+void PedInstance::addActionWalk( const TilePoint& destPosT, bool appendAction, bool formation )
+{
+    WalkAction* action = new WalkAction( destPosT, formation );
     addMovementAction(action, appendAction);
 }
 
@@ -443,15 +444,22 @@ void PedInstance::insertHitAction(DamageToInflict &d) {
  * \return kShootActionNotAdded if no action (see canAddUseWeaponAction()),
  *
  */
-void PedInstance::cancelAutonomousFire() {
-    if (autonomousFire_) {
-        destroyUseWeaponAction();
-        leaveState(pa_smFiring);
+void PedInstance::cancelAutonomousFire( )
+{
+    if ( autonomousFire_ )
+    {
+        destroyUseWeaponAction( );
+        leaveState( pa_smFiring );
     }
 }
 
-uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW, bool autonomous) {
-    if (!autonomous) cancelAutonomousFire();
+// Queue an attack on the requested target.
+uint8 PedInstance::addActionShootAt( const WorldPoint& aimedLocW, bool autonomous )
+{
+    if ( !autonomous )
+    {
+        cancelAutonomousFire( );
+    }
     if (canAddUseWeaponAction()) {
         uint8 res;
         // adds precision to the shoot
@@ -460,19 +468,23 @@ uint8 PedInstance::addActionShootAt(const WorldPoint &aimedLocW, bool autonomous
         adjustAimedPtWithRangeAndAccuracy(pWeapon->getClass(), &adjAimedLocW);
 
         autonomousFire_ = autonomous;
-        if (pWeapon->getClass()->isAutomatic() && !autonomous) {
+        if ( pWeapon->getClass( )->isAutomatic( ) && !autonomous )
+        {
             pUseWeaponAction_ = new AutomaticShootAction(adjAimedLocW, pWeapon);
             res = ShootAction::kShootActionAutomaticShoot;
         } else {
-            const bool movingDefence = autonomous && type() == kPedTypeCriminal && isInPanic();
-            pUseWeaponAction_ = new ShootAction(adjAimedLocW, pWeapon, movingDefence);
+            const bool movingDefence = autonomous && type( ) == kPedTypeCriminal && isInPanic( );
+            pUseWeaponAction_ = new ShootAction( adjAimedLocW, pWeapon, movingDefence );
             res = ShootAction::kShootActionSingleShoot;
         }
 
         // notify persuadeds to shoot
         for (std::set <PedInstance *>::iterator it =  persuadedSet_.begin();
                 it != persuadedSet_.end(); it++) {
-                    if (!autonomous) (*it)->addActionShootAt(aimedLocW);
+            if ( !autonomous )
+            {
+                (*it)->addActionShootAt( aimedLocW );
+            }
         }
 
         return res;
@@ -494,7 +506,7 @@ void PedInstance::addActionUseMedikit(WeaponInstance *pMedikit) {
 void PedInstance::addActionUseEnergyShield(WeaponInstance *pEnergyShield) {
     pUseWeaponAction_ = new UseEnergyShieldAction(pEnergyShield);
     // Input selection can precede the attacker's update in the same tick.
-    setEnergyActivated(true);
+    setEnergyActivated( true );
 }
 
 }

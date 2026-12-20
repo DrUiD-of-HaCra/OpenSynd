@@ -83,6 +83,11 @@ public:
     //! Terminates the audio system
     virtual bool quit() = 0;
 
+    //! Silence all output without changing the user's volume settings.
+    virtual void setWindowFocus( [[maybe_unused]] bool focused )
+    {
+    }
+
     //! Returns the maximum volume possible
     virtual int getMaxVolume() = 0;
 
@@ -151,6 +156,21 @@ public:
 
     //! Returns a basic implementation of Sound
     std::unique_ptr<Sound> createSound() override;
+
+    // Accept an audio file when using the silent backend.
+    bool openFile( std::string path ) override;
+
+    // Handle a play request in the silent backend.
+    void playMusic( int songNb, bool loop ) override;
+
+    // Handle a stop request in the silent backend.
+    void stopMusic( ) override;
+
+    // Handle a pause request in the silent backend.
+    void pauseMusic( ) override;
+
+    // Handle a resume request in the silent backend.
+    void resumeMusic( ) override;
 };
 
 #endif //HAVE_SDL_MIXER

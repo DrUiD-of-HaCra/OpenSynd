@@ -29,7 +29,7 @@
 #include <assert.h>
 #include <format>
 #include <fstream>
-#include "fs-engine/gfx/scenelighting.h"
+#include "fs-utils/debug/debug.h"
 
 #include "fs-utils/log/log.h"
 #include "fs-utils/io/file.h"
@@ -87,6 +87,13 @@ TileManager::TileManager()
  */
 TileManager::~TileManager()
 {
+    if ( shadowCommands_ )
+    {
+        auto& console = fs_utl::DebugConsole::instance( );
+        console.unregisterCommand( "lights.shadow_reload" );
+        console.unregisterCommand( "lights.shadow_tile" );
+        console.unregisterCommand( "lights.emission_reload" );
+    }
     for (uint32_t i = 0; i < (uint32_t)kNumOfTiles; i++) {
         delete tiles_[i];
     }
@@ -304,16 +311,59 @@ bool TileManager::loadTiles()
     }
     catch ( const std::exception& error )
     {
-        FSERR( Log::k_FLG_GFX, "TileShadows", "load", ("%s", error.what( )) );
+        Log::write( "ERROR", "TileShadows", std::string( "Using built-in auto geometry: " ) + error.what( ) );
     }
+    auto& console = fs_utl::DebugConsole::instance( );
     try
     {
         EmissionRules::global( ).reload( std::filesystem::path( fs_utl::File::getFreesyndDataFullPath( "ref" ) ) );
     }
     catch ( const std::exception& error )
     {
-        FSERR( Log::k_FLG_GFX, "Emissive", "load", ("%s", error.what( )) );
+        Log::write( "ERROR", "Emissive", error.what( ) );
     }
+    console.registerCommand(
+        "lights.emission_reload", "reload emissive defaults and optional emissive-lights.conf in data/ref",
+        []( const auto& args )
+        {
+            if ( !args.empty( ) )
+            {
+                throw std::invalid_argument( "Usage: lights.emission_reload" );
+            }
+            EmissionRules::global( ).reload( std::filesystem::path( fs_utl::File::getFreesyndDataFullPath( "ref" ) ) );
+            return std::format( "Emissive rules reloaded: {}", EmissionRules::global( ).size( ) );
+        } );
+    console.registerCommand( "lights.shadow_reload",
+                             "reload tile shadow defaults and optional tile-shadows.conf in data/ref",
+                             [this]( const auto& args )
+                             {
+                                 if ( !args.empty( ) )
+                                 {
+                                     throw std::invalid_argument( "Usage: lights.shadow_reload" );
+                                 }
+                                 reloadShadowRules( );
+                                 return std::string( "Tile shadow rules reloaded" );
+                             } );
+    console.registerCommand(
+        "lights.shadow_tile",
+        "lights.shadow_tile ID [auto|none|box|floor|roof|rail|stair_sn|stair_ns|stair_ew|stair_we]: inspect/change shadow shape for tile ID (session only)",
+        [this]( const auto& args )
+        {
+            if ( args.empty( ) || args.size( ) > 2 )
+            {
+                throw std::invalid_argument(
+                    "Usage: lights.shadow_tile ID [auto|none|box|floor|roof|rail|stair_sn|stair_ns|stair_ew|stair_we]" );
+            }
+            const int id = fs_utl::DebugInteger( args[0], 0, 255 );
+            if ( args.size( ) == 2 )
+            {
+                shadowRules_.set( id, parseTileShadowKind( args[1] ) );
+                ++shadowRevision_;
+            }
+            return std::format( "Tile {} shadow {}{}", id, tileShadowName( shadowKind( tiles_[id] ) ),
+                                tiles_[id]->notTransparent( ) ? "" : " (empty graphic)" );
+        } );
+    shadowCommands_ = true;
     return res;
 }
 
@@ -338,7 +388,8 @@ void TileManager::reloadShadowRules( )
     }
     shadowRules_ = next;
     ++shadowRevision_;
-
+    Log::write( "INFO", "TileShadows",
+                "Loaded per-ID pseudo-3D shadow geometry from " + directory.string( ) );
 }
 
 

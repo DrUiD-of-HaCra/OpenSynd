@@ -32,6 +32,7 @@ namespace fs_knl {
 
 class ModOwner {
 public:
+    static constexpr int kOverweightSpeed = 64;
     ModOwner() {
         for (int i = 0; i < 6; i++)
             slots_[i] = NULL;
@@ -129,6 +130,25 @@ public:
             }
         }
         return 5;
+    }
+
+    //! Movement before IPA, using the same inventory penalty as the mission.
+    float getSpeedWithInventoryWeight( int baseSpeed, int inventoryWeight )
+    {
+        float speed = static_cast<float>( baseSpeed ) * getSpeedMultiplier( );
+        const int capacity = getMaxWeight( );
+        if ( inventoryWeight > capacity )
+        {
+            if ( inventoryWeight / capacity > 1 )
+            {
+                speed = kOverweightSpeed;
+            }
+            else
+            {
+                speed /= 2;
+            }
+        }
+        return speed;
     }
 
     void transferMods(ModOwner &modOwner) {

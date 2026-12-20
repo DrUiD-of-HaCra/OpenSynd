@@ -65,8 +65,10 @@ void SoundManager::initialize(Audio* audio, bool disabled, bool doLoadIntroSound
     if (disabled_) {
         FSINFO(Log::k_FLG_SND, "SoundManager", "initialize", ("Sound will be disabled\n"))
     } else {
-        if (!audio_ || !audio_->isInitialized())
-            throw InitializationFailedException("Audio is not initialized");
+        if ( !audio_ || !audio_->isInitialized( ) )
+        {
+            throw InitializationFailedException( "Audio is not initialized" );
+        }
         // Always load ingame sounds
         loadSounds(SAMPLES_GAME);
         if (doLoadIntroSounds) {
@@ -74,7 +76,10 @@ void SoundManager::initialize(Audio* audio, bool disabled, bool doLoadIntroSound
         }
     }
 
-    if (audio_ && audio_->isInitialized()) audio_->setSoundVolume(g_Ctx.getSoundVolume());
+    if ( audio_ && audio_->isInitialized( ) )
+    {
+        audio_->setSoundVolume( g_Ctx.getSoundVolume( ) );
+    }
 }
 
 void SoundManager::loadSounds(SampleSet set)
@@ -105,27 +110,42 @@ void SoundManager::loadSounds(SampleSet set)
 
 void SoundManager::loadSounds(const std::string &tabFile, const std::string &datFile, std::vector<std::unique_ptr<Sound>> &sounds)
 {
-    size_t tabSize = 0, datSize = 0;
-    std::unique_ptr<uint8[]> tab(fs_utl::File::loadOriginalFile(tabFile, tabSize));
-    std::unique_ptr<uint8[]> data(fs_utl::File::loadOriginalFile(datFile, datSize));
-    if (!tab || !data || tabSize < static_cast<size_t>(tabentry_startoffset_) + 4)
-        throw InitializationFailedException("Invalid sound bank: " + datFile);
+    size_t tabSize = 0;
+    size_t datSize = 0;
+    std::unique_ptr<uint8[]> tab( fs_utl::File::loadOriginalFile( tabFile, tabSize ) );
+    std::unique_ptr<uint8[]> data( fs_utl::File::loadOriginalFile( datFile, datSize ) );
+    if ( !tab || !data || tabSize < static_cast<size_t>( tabentry_startoffset_ ) + 4 )
+    {
+        throw InitializationFailedException( "Invalid sound bank: " + datFile );
+    }
 
     size_t offset = 0;
-    for (size_t entry = tabentry_startoffset_; entry <= tabSize - 4; entry += tabentry_offset_) {
-        uint32_t soundsize = fs_utl::READ_LE_UINT32(tab.get() + entry);
-        if (soundsize > datSize - offset)
-            throw InitializationFailedException("Sound sample exceeds DAT size: " + datFile);
+    for ( size_t entry = tabentry_startoffset_; entry <= tabSize - 4; entry += tabentry_offset_ )
+    {
+        uint32_t soundsize = fs_utl::READ_LE_UINT32( tab.get( ) + entry );
+        if ( soundsize > datSize - offset )
+        {
+            throw InitializationFailedException( "Sound sample exceeds DAT size: " + datFile );
+        }
         // Preserve sample numbering and historical rate corrections.
         if (soundsize > 144) {
-            std::vector<uint8> sample(data.get() + offset, data.get() + offset + soundsize);
-            size_t sampleNumber = sounds.size() + 1;
-            if (sampleNumber == 13 || sampleNumber == 24) sample[0x1e] = 0x9c;
-            else if (sampleNumber == 25) sample[0x1e] = 0x38;
-            auto sound = audio_->createSound();
-            if (!sound || !sound->loadSound(sample.data(), soundsize))
-                throw InitializationFailedException("Cannot decode sample " + std::to_string(sampleNumber) + " in " + datFile);
-            sounds.push_back(std::move(sound));
+            std::vector<uint8> sample( data.get( ) + offset, data.get( ) + offset + soundsize );
+            size_t sampleNumber = sounds.size( ) + 1;
+            if ( sampleNumber == 13 || sampleNumber == 24 )
+            {
+                sample[0x1e] = 0x9c;
+            }
+            else if ( sampleNumber == 25 )
+            {
+                sample[0x1e] = 0x38;
+            }
+            auto sound = audio_->createSound( );
+            if ( !sound || !sound->loadSound( sample.data( ), soundsize ) )
+            {
+                throw InitializationFailedException( "Cannot decode sample " +
+                                                     std::to_string( sampleNumber ) + " in " + datFile );
+            }
+            sounds.push_back( std::move( sound ) );
         }
         offset += soundsize;
     }

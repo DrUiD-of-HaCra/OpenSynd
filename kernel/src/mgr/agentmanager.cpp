@@ -190,7 +190,7 @@ bool AgentManager::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::Form
             if (pAgent == NULL) {
                 // Create an empty agent
                 pAgent = new Agent("", true);
-                agents_.setAt(i, pAgent);
+                agents_.setAt( i, pAgent );
             }
             pAgent->loadFromFile(infile, v);
 
@@ -282,11 +282,16 @@ bool AgentManager::loadFromFile(fs_utl::PortableFile &infile, const fs_utl::Form
                    infile.read32();
             }
         } else if (agents_.get(i)) {
-            Agent* absent = agents_.get(i);
-            for(size_t slot=0;slot<Squad::kMaxSlot;++slot)
-                if(squadMember(slot)==absent) setSquadMember(slot,nullptr);
+            Agent* absent = agents_.get( i );
+            for ( size_t slot = 0; slot < Squad::kMaxSlot; ++slot )
+            {
+                if ( squadMember( slot ) == absent )
+                {
+                    setSquadMember( slot, nullptr );
+                }
+            }
             delete absent;
-            agents_.setAt(i,nullptr);
+            agents_.setAt( i, nullptr );
         }
     }
 

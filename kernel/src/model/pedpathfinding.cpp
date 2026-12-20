@@ -1,3 +1,4 @@
+#include "fs-utils/misc/simulationrandom.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -23,6 +24,10 @@
  * 
  */
 
+#include "fs-utils/debug/debug.h"
+#include "fs-engine/appcontext.h"
+#include <algorithm>
+#include <cmath>
 #include "fs-kernel/model/ped.h"
 
 #include "fs-utils/common.h"
@@ -54,11 +59,19 @@ const uint8_t floodPointDesc::kBMaskDirNorthWest = 0x20;
  * \return true if destination has been set correctly.
  */
 bool PedInstance::initMovementToDestination(Mission *m, const TilePoint &destinationPt) {
+    fs_utl::DebugScope scope( fs_utl::Metric::Pathfinding );
+    PathDebugProbe debug( *this, destinationPt );
 
     dest_path_.clear();
+    movementCredit_ = 0;
+    movementDelayMs_ = 0;
+    if ( !isMoving( ) )
+    {
+        smoothMovementSpeed_ = 0;
+    }
 
     if (health_ <= 0) {
-        return false;
+        return debug.finish( false );
     }
 
     TilePoint clippedDestPt(destinationPt);
@@ -102,20 +115,22 @@ bool PedInstance::initMovementToDestination(Mission *m, const TilePoint &destina
         std::string posAsStr;
         clippedDestPt.toString(&posAsStr);
         LOG(Log::k_FLG_GAME, "PedInstance", "initMovementToDestination", ("Ped %d : Movement to nonwalkable position %s", id_, posAsStr.c_str()));
-        return false;
+        return debug.finish( false );
     }
 
     if(based->bfNodeDesc == m_fdNonWalkable) {
         std::string posAsStr;
         position().toString(&posAsStr);
         LOG(Log::k_FLG_GAME, "PedInstance", "initMovementToDestination", ("Ped %d : Movement from nonwalkable position %s", id_, posAsStr.c_str()));
-        return false;
+        return debug.finish( false );
     }
 
     if (sameTile(clippedDestPt)) {
+        // A tile still contains 256x256 distinct destinations. Also keep an
+        // already reached point successful so chained pickup can proceed.
         dest_path_.push_back( clippedDestPt );
         setSpeedToMax( );
-        return true;
+        return debug.finish( true );
     }
 #ifdef EXECUTION_SPEED_TIME
     printf("directions-map copy start %i.%i\n", SDL_GetTicks()/1000, SDL_GetTicks()%1000);
@@ -129,7 +144,7 @@ bool PedInstance::initMovementToDestination(Mission *m, const TilePoint &destina
 #endif
 
     if (!floodMap(m, clippedDestPt, mdpmirror)) {
-        return false;
+        return debug.finish( false );
     }
 
 #ifdef EXECUTION_SPEED_TIME
@@ -155,11 +170,11 @@ bool PedInstance::initMovementToDestination(Mission *m, const TilePoint &destina
     if (dest_path_.empty()) {
         // destination was not set -> stop ped
         stop();
-        return false;
+        return debug.finish( false );
     } else {
         // start moving
         setSpeedToMax();
-        return true;
+        return debug.finish( true );
     }
 
 #if 0
@@ -176,7 +191,7 @@ bool PedInstance::initMovementToDestination(Mission *m, const TilePoint &destina
 }
 
 bool PedInstance::floodMap(Mission *m, const TilePoint &clippedDestPt, floodPointDesc *mdpmirror) {
-    unsigned char lt;
+    unsigned char lt = m_fdBasePoint;
     unsigned short blvl = 0, tlvl = 0;
     // these are all tiles that belong to base and target
     std::vector <toSetDesc> bv;
@@ -573,7 +588,7 @@ bool PedInstance::floodMap(Mission *m, const TilePoint &clippedDestPt, floodPoin
             }
         }
         ladd.indxs = mindx;
-        ladd.n = bv.size() - mindx;
+        ladd.n = fs_utl::checkedNarrow<uint16_t>( bv.size( ) - mindx );
         if (ladd.n > 0) {
             nodeset = true;
             bn.push_back(ladd);
@@ -935,7 +950,7 @@ bool PedInstance::floodMap(Mission *m, const TilePoint &clippedDestPt, floodPoin
             }
         }
         ladd.indxs = mindx;
-        ladd.n = tv.size() - mindx;
+        ladd.n = fs_utl::checkedNarrow<uint16_t>( tv.size( ) - mindx );
         if (ladd.n > 0) {
             nodeset = true;
             tn.push_back(ladd);
@@ -1819,9 +1834,9 @@ void PedInstance::buildFinalDestinationPath(Mission *m, std::vector<TilePoint> &
         unsigned char twdn = m->mtsurfaces_[it->tx
             + it->ty * m->mmax_x_
             + it->tz * m->mmax_m_xy];
-        char xf = prvpn.tx - it->tx;
-        char yf = prvpn.ty - it->ty;
-        char zf = prvpn.tz - it->tz;
+        int xf = prvpn.tx - it->tx;
+        int yf = prvpn.ty - it->ty;
+        int zf = prvpn.tz - it->tz;
             if (twd > 0x0 && twd < 0x05) {
                 if (twdn > 0x0 && twdn < 0x05) {
                     dest_path_.push_back(*it);
@@ -2323,13 +2338,17 @@ void PedInstance::buildFinalDestinationPath(Mission *m, std::vector<TilePoint> &
 #endif
 }
 
-// Carry the formation through open tiles and follow the original route through doors and stairs.
+// Offset the route for this squad position.
 void PedInstance::applyFormationToPath( Mission* mission, const TilePoint& slot )
 {
+    // Preserve the original stair/corner routes. Spread the intermediate
+    // points only on open flat ground with all eight neighbours connected.
     for ( auto it = dest_path_.begin( ); it != dest_path_.end( ); ++it )
     {
         if ( std::next( it ) == dest_path_.end( ) )
+        {
             break;
+        }
         const int index = it->tx + it->ty * mission->mmax_x_ + it->tz * mission->mmax_m_xy;
         const auto& node = mission->mdpoints_[index];
         const auto surface = mission->mtsurfaces_[index];
@@ -2341,149 +2360,143 @@ void PedInstance::applyFormationToPath( Mission* mission, const TilePoint& slot 
     }
 }
 
-bool PedInstance::doMove(uint32_t elapsed, Mission *pMission)
+// Apply the start delay for a group movement order.
+void PedInstance::delayGroupWalk( )
 {
+    if ( isOurAgent( ) && g_Ctx.movementSmoothing( ) )
+    {
+        // Repeatable per order, without consuming combat/AI random numbers.
+        movementDelayMs_ = (static_cast<uint32_t>( id_ ) * 37u + ++movementOrderSerial_ * 17u) % 71u;
+    }
+}
+
+// Advance the pedestrian along its current path.
+bool PedInstance::doMove( uint32_t elapsed, Mission* pMission )
+{
+    if ( !elapsed || dest_path_.empty( ) || speed( ) <= 0 )
+    {
+        return false;
+    }
+    const uint32_t waited = std::min( elapsed, movementDelayMs_ );
+    movementDelayMs_ -= waited;
+    elapsed -= waited;
+    if ( !elapsed )
+    {
+        return false;
+    }
+
+    // Keep fractional distance between frames. Every waypoint, including the
+    // final few units, must be paid for from this budget; no proximity snap.
+    double remaining = 0;
+    int previousX = pos_.tx * 256 + pos_.ox;
+    int previousY = pos_.ty * 256 + pos_.oy;
+    for ( const auto& point : dest_path_ )
+    {
+        const int x = point.tx * 256 + point.ox;
+        const int y = point.ty * 256 + point.oy;
+        remaining += std::hypot( static_cast<double>( x - previousX ), static_cast<double>( y - previousY ) );
+        previousX = x;
+        previousY = y;
+    }
+    const double maxSpeed = speed( );
+    if ( isOurAgent( ) && g_Ctx.movementSmoothing( ) )
+    {
+        smoothMovementSpeed_ = std::min( smoothMovementSpeed_, maxSpeed );
+        // Small simulation substeps keep the ramp consistent at different FPS.
+        for ( uint32_t used = 0; used < elapsed; )
+        {
+            const uint32_t slice = std::min( 8u, elapsed - used );
+            const double seconds = slice / 1000.0;
+            const double distanceLeft = std::max( 0.0, remaining - movementCredit_ );
+            const double braking = maxSpeed / 0.40;
+            const double desired = std::min( maxSpeed, std::sqrt( 2.0 * braking * distanceLeft ) );
+            const double oldSpeed = smoothMovementSpeed_;
+            const double rate = desired < oldSpeed ? braking : maxSpeed / 0.30;
+            smoothMovementSpeed_ += std::clamp( desired - oldSpeed, -rate * seconds, rate * seconds );
+            movementCredit_ += (oldSpeed+smoothMovementSpeed_) * 0.5 * seconds;
+            used += slice;
+        }
+    }
+    else
+    {
+        smoothMovementSpeed_ = maxSpeed;
+        movementCredit_ += maxSpeed * elapsed / 1000.0;
+    }
+
     bool updated = false;
-    int used_time = elapsed;
-
-    while ((!dest_path_.empty()) && used_time != 0) {
-        int nxtTileX = dest_path_.front().tx;
-        int nxtTileY = dest_path_.front().ty;
-        int nxtTileZ = dest_path_.front().tz;
-        if (hold_on_.wayFree != 0 && hold_on_.pathBlocker->isPathBlocker()) {
-            if (hold_on_.xadj || hold_on_.yadj) {
-                if(abs(hold_on_.tilex - nxtTileX) <= hold_on_.xadj
-                    && abs(hold_on_.tiley - nxtTileY) <= hold_on_.yadj
-                    && hold_on_.tilez == nxtTileZ)
+    while ( !dest_path_.empty( ) )
+    {
+        const auto next = dest_path_.front( );
+        if ( hold_on_.wayFree != 0 && hold_on_.pathBlocker->isPathBlocker( ) )
+        {
+            const bool blocked = std::abs( hold_on_.tilex - next.tx ) <= hold_on_.xadj &&
+                                 std::abs( hold_on_.tiley - next.ty ) <= hold_on_.yadj &&
+                                 hold_on_.tilez == next.tz;
+            if ( blocked )
+            {
+                movementCredit_ = smoothMovementSpeed_ = 0;
+                if ( hold_on_.wayFree == 2 )
                 {
-                    if (hold_on_.wayFree == 1)
-                        return updated;
-                    // hold_on_.wayFree == 2
-                    dest_path_.clear();
-                    stop();
-                    return updated;
+                    dest_path_.clear( );
+                    stop( );
                 }
-            } else {
-                if (hold_on_.tilex == nxtTileX && hold_on_.tiley == nxtTileY
-                    && hold_on_.tilez == nxtTileZ)
-                {
-                    if (hold_on_.wayFree == 1)
-                        return updated;
-                    // hold_on_.wayFree == 2
-                    dest_path_.clear();
-                    stop();
-                    return updated;
-                }
+                return updated;
             }
-        } else
+        }
+        else
+        {
             hold_on_.wayFree = 0;
-        // TODO: not ignore Z, if tile is stairs diffz is wrong
-        int adx =
-             nxtTileX * 256 + dest_path_.front().ox;
-        int ady =
-             nxtTileY * 256 + dest_path_.front().oy;
-        int atx = pos_.tx * 256 + pos_.ox;
-        int aty = pos_.ty * 256 + pos_.oy;
-        int diffx = adx - atx, diffy = ady - aty;
+        }
 
-        if (abs(diffx) < 16 && abs(diffy) < 16) {
-            // TODO: maybe something better? then using diffx/diffy?
-            // for this check
-            pos_.oy = dest_path_.front().oy;
-            pos_.ox = dest_path_.front().ox;
-            pos_.tz = nxtTileZ;
-            pos_.ty = nxtTileY;
-            pos_.tx = nxtTileX;
+        const int diffx = next.tx * 256 + next.ox - (pos_.tx * 256 + pos_.ox);
+        const int diffy = next.ty * 256 + next.oy - (pos_.ty * 256 + pos_.oy);
+        const double distance = std::hypot( static_cast<double>( diffx ), static_cast<double>( diffy ) );
+        if ( distance > 0 )
+        {
+            setDirection( diffx, diffy, &dir_ );
+        }
+        if ( distance <= movementCredit_ )
+        {
+            movementCredit_ -= distance;
+            pos_ = next;
             dest_path_.pop_front();
-            if (dest_path_.empty())
-                stop();
             updated = true;
         } else {
-            setDirection(diffx, diffy, &dir_);
-
-            int dx = 0, dy = 0;
-            double d = sqrt((double)(diffx * diffx + diffy * diffy));
-            // object will not move over a distance he can actually move
-            double avail_time_use = (d / (double)speed()) * 1000.0;
-            // correcting time availiable for this distance to time
-            // we can use
-            if (avail_time_use > used_time)
-                avail_time_use = used_time;
-
-            if (abs(diffx) > 0)
-                // dx = diffx * (speed_ * used_time / 1000) / d;
-                dx = (int)((diffx * (speed() * avail_time_use) / d) / 1000);
-            if (abs(diffy) > 0)
-                // dy = diffy * (speed_ * used_time / 1000) / d;
-                dy = (int)((diffy * (speed() * avail_time_use) / d) / 1000);
-
+            // Truncation never spends more than the available distance. The
+            // unused fraction survives, so slow/short walks cannot get stuck.
+            const int dx = static_cast<int>( diffx * movementCredit_ / distance );
+            const int dy = static_cast<int>( diffy * movementCredit_ / distance );
             if (dx || dy) {
-                int prv_time = used_time;
-                if (dx) {
-                    used_time -= (int)(((double) dx * 1000.0 * d)
-                        / (double)(diffx * speed()));
-                } else if (dy) {
-                    used_time -= (int)(((double) dy * 1000.0 * d)
-                        / (double)(diffy * speed()));
-                } else
-                    used_time = 0;
-                if (used_time < 0 || prv_time == used_time)
-                    used_time = 0;
-            } else
-                used_time = 0;
-
-            addOffsetToPosition(dx, dy);
-            // TODO : what obstacles? cars? doors are already
-            // setting stop signal, reuse it?
-#if 0
-            if (addOffsetToPosition(dx, dy)) {
-                ;
-            } else {
-                // TODO: avoid obstacles.
-                speed_ = 0;
-            }
-#endif
-            if(nxtTileX == pos_.tx && nxtTileY == pos_.ty)
-                pos_.tz = nxtTileZ;
-
-            if(nxtTileX == pos_.tx && nxtTileY == pos_.ty
-                && nxtTileZ == pos_.tz
-                && dest_path_.front().ox == pos_.ox
-                && dest_path_.front().oy == pos_.oy)
-            {
-                dest_path_.pop_front();
-            }
-            if (dest_path_.size() == 0)
-                stop();
-
-            updated = true;
-        }
-
-        if ((state_ & pa_smFollowing) != 0) {
-            // TODO: too big elapsed makes ped move to close to target
-            // possible solution will be to use movedir like movement
-            // and calculate distance at every step, but it is
-            // a high cpu consuming
-            if (!dest_path_.empty()) {
-                WorldPoint wpt(dest_path_.back());
-                double dist_cur = distanceToPosition(wpt);
-                if (dist_cur < (double)dist_to_pos_) {
-                    dest_path_.clear();
-                    stop();
+                movementCredit_ -= std::hypot( static_cast<double>( dx ), static_cast<double>( dy ) );
+                addOffsetToPosition( dx, dy );
+                if ( pos_.tx == next.tx && pos_.ty == next.ty )
+                {
+                    pos_.tz = next.tz;
                 }
+                updated = true;
             }
+            offzOnStairs( pMission->mtsurfaces_[pos_.tx + pos_.ty * pMission->mmax_x_ +
+                                                pos_.tz * pMission->mmax_m_xy] );
+            if ( (state_ & pa_smFollowing) != 0 && distanceToPosition( WorldPoint( dest_path_.back( ) ) ) <
+                                                         static_cast<double>( dist_to_pos_ ) )
+            {
+                dest_path_.clear( );
+            }
+            break;
         }
-
-        offzOnStairs(pMission->mtsurfaces_[pos_.tx + pos_.ty * pMission->mmax_x_
-            + pos_.tz * pMission->mmax_m_xy]);
+        offzOnStairs(
+            pMission->mtsurfaces_[pos_.tx + pos_.ty * pMission->mmax_x_ + pos_.tz * pMission->mmax_m_xy] );
+        if ( (state_ & pa_smFollowing) != 0 && !dest_path_.empty( ) &&
+             distanceToPosition( WorldPoint( dest_path_.back( ) ) ) < static_cast<double>( dist_to_pos_ ) )
+        {
+            dest_path_.clear( );
+        }
     }
-#ifdef _DEBUG
-    if (dest_path_.empty() && isMoving()) {
-        printf("Was running at speed %i, destination unknown\n", speed());
+    if ( dest_path_.empty( ) )
+    {
         stop();
+        movementCredit_ = smoothMovementSpeed_ = 0;
     }
-#endif
-
     return updated;
 }
 
@@ -2496,14 +2509,19 @@ bool PedInstance::doMove(uint32_t elapsed, Mission *pMission)
  * - 5b(32): dist passed set
  * - 6b(64): bouncing restored original dir (loop is possible)
  */
-int PedInstance::moveForRecoil(Mission *mission, DirMoveType &movement, int direction, int distance) {
-    if (distance <= 0) return 0;
-    const int facing = this->direction(), savedSpeed = speed();
-    setMovementSpeed(1000);
+int PedInstance::moveForRecoil( Mission* mission, DirMoveType& movement, int direction, int distance )
+{
+    if ( distance <= 0 )
+    {
+        return 0;
+    }
+    const int facing = this->direction( );
+    const int savedSpeed = speed( );
+    setMovementSpeed( 1000 );
     int travelled = distance;
-    moveToDir(mission, static_cast<uint32_t>(distance), movement, direction, -1, -1, &travelled, true);
-    setMovementSpeed(savedSpeed);
-    setDirection(facing);
+    moveToDir( mission, static_cast<uint32_t>( distance ), movement, direction, -1, -1, &travelled, true );
+    setMovementSpeed( savedSpeed );
+    setDirection( facing );
     return travelled;
 }
 
@@ -2726,7 +2744,7 @@ uint8_t PedInstance::moveToDir(Mission* m, uint32_t elapsed, DirMoveType &dir_mo
                             }
                         }
                     } else {
-                        int rand_inc = rand();
+                        int rand_inc = fs_utl::simulationRandom( );
                         if ((rand_inc & 0x00FF) < 32) {
                             dir_move.dir_last = -1;
                             dir_move.dir_modifier = 0;

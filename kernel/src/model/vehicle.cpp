@@ -23,6 +23,7 @@
  * 
  */
 
+#include "fs-utils/debug/debug.h"
 #include "fs-kernel/model/vehicle.h"
 
 #include <stdio.h>
@@ -411,6 +412,8 @@ bool GenericCar::dirWalkable(TilePoint *p, int x, int y, int z) {
 bool GenericCar::initMovementToDestination( [[maybe_unused]] Mission* pMission,
                                             const TilePoint& destinationPt )
 {
+    fs_utl::DebugScope scope( fs_utl::Metric::Pathfinding );
+    PathDebugProbe debug( *this, destinationPt );
     const double retainedSpeed = hasDestination( ) && speed( ) > 0 ? driveSpeed_ : 0;
     clearDestination( );
     driveSpeed_ = 0;
@@ -418,12 +421,12 @@ bool GenericCar::initMovementToDestination( [[maybe_unused]] Mission* pMission,
     driveTimeRemainder_ = 0;
     if ( !pMap_ || !isDrawable( ) || isDead( ) || movementSpeedLimit( ) <= 0 )
     {
-        return false;
+        return debug.finish( false );
     }
     const int z = pos_.tz - 1;
     if ( z < 0 || z >= pMap_->maxZ( ) )
     {
-        return false;
+        return debug.finish( false );
     }
 
     int x = destinationPt.tx;
@@ -437,7 +440,7 @@ bool GenericCar::initMovementToDestination( [[maybe_unused]] Mission* pMission,
         TilePoint currentPos( basex, basey, z, pos_.ox, pos_.oy );
         if ( !findPathToNearestWalkableTile( currentPos, &basex, &basey, &path2add ) )
         {
-            return false;
+            return debug.finish( false );
         }
     }
 
@@ -511,6 +514,7 @@ bool GenericCar::initMovementToDestination( [[maybe_unused]] Mission* pMission,
             open.push( next );
         }
     }
+    debug.partial = (best/4) % width != x || (best/4) / width != y;
     for ( int current = best; current != start; current = parent[current] )
     {
         dest_path_.push_front( TilePoint( (current/4) % width, (current/4) / width, z ) );
@@ -593,7 +597,7 @@ bool GenericCar::initMovementToDestination( [[maybe_unused]] Mission* pMission,
     driveDestination_ = dest_path_.back( );
     driveSpeed_ = retainedSpeed;
     setMovementSpeed( static_cast<int>( std::lround( driveSpeed_ ) ) );
-    return true;
+    return debug.finish( true );
 }
 
 bool GenericCar::findPathToNearestWalkableTile(const TilePoint &startPt, int *basex, int *basey, std::vector < TilePoint > *path2add) {

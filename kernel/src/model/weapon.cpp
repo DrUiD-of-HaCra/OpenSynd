@@ -218,8 +218,8 @@ void Weapon::initFromConfig(WeaponType w_type, ConfigFile &conf) {
         ammo_cost_ = conf.read<int>(propName, 0);
         propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "range");
         range_ = conf.read<int>(propName);
-        propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "range.display");
-        displayRange_ = conf.read<int>(propName, range_);
+        propName = std::format( WEAPON_PROPERTY_PATTERN, typeAsInt, "range.display" );
+        displayRange_ = conf.read<int>( propName, range_ );
         propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "rank");
         rank_ = conf.read<int>(propName, -1);
         propName = std::format(WEAPON_PROPERTY_PATTERN, typeAsInt, "anim");
@@ -282,7 +282,7 @@ WeaponInstance::WeaponInstance(Weapon * pWeaponClass, uint16_t anId, Map *pMap, 
     pFlamerShot_ = NULL;
 
     onGroundAnim_ = animationPlayer_->addAnimation(
-                                        pWeaponClass_->onGroundAnimationId(),
+        fs_utl::checkedNarrow<uint16_t>( pWeaponClass_->onGroundAnimationId( ) ),
                                         fs_eng::kAnimationModeLoop);
 }
 
@@ -314,7 +314,7 @@ void WeaponInstance::doUpdateState(uint32_t elapsed) {
  *
  */
 bool WeaponInstance::consumeAmmoForEnergyShield(uint32_t elapsed) {
-    uint32_t timeForShot = pWeaponClass_->timeForShot();
+    int timeForShot = pWeaponClass_->timeForShot( );
     shieldTimeUsed_ += elapsed;
 
     if (ammo_remaining_ > 0 && shieldTimeUsed_ >= timeForShot) {
@@ -354,10 +354,15 @@ void WeaponInstance::playSound() {
     g_SoundMgr.play(pWeaponClass_->getSound());
 }
 
-void WeaponInstance::setOwner(PedInstance *owner) {
+// Record the owner and origin of the weapon.
+void WeaponInstance::setOwner( PedInstance* owner )
+{
     pOwner_ = owner;
     // Keep attribution when a time bomb is dropped; replace it on transfer.
-    if (owner) playerOrigin_ = owner->isPlayerTeam();
+    if ( owner )
+    {
+        playerOrigin_ = owner->isPlayerTeam( );
+    }
 }
 
 void WeaponInstance::activate() {
@@ -376,21 +381,30 @@ void WeaponInstance::deactivate() {
  * \param elapsed Time since last frame
  */
 void WeaponInstance::fire(Mission *pMission, DamageToInflict &dmg, uint32_t elapsed) {
-    if (pOwner_) playerOrigin_ = pOwner_->isPlayerTeam();
+    if ( pOwner_ )
+    {
+        playerOrigin_ = pOwner_->isPlayerTeam( );
+    }
     dmg.playerOrigin = playerOrigin_;
-    if (pMission && pOwner_ && canShoot() && ammoRemaining() > 0) {
-        for (size_t i = 0; i < pMission->numPeds(); ++i) {
-            auto *ped = pMission->ped(i);
-            if ((ped->type() == PedInstance::kPedTypeCivilian ||
-                 ped->type() == PedInstance::kPedTypeCriminal) && ped != pOwner_)
-                ped->behaviour().handleBehaviourEvent(Behaviour::kBehvEvtGunshot, pOwner_);
+    if ( pMission && pOwner_ && canShoot( ) && ammoRemaining( ) > 0 )
+    {
+        for ( size_t i = 0; i < pMission->numPeds( ); ++i )
+        {
+            auto* ped = pMission->ped( i );
+            if ( (ped->type( ) == PedInstance::kPedTypeCivilian ||
+                   ped->type( ) == PedInstance::kPedTypeCriminal) &&
+                 ped != pOwner_ )
+            {
+                ped->behaviour( ).handleBehaviourEvent( Behaviour::kBehvEvtGunshot, pOwner_ );
+            }
         }
     }
-    if (canShoot() && pOwner_) {
-        LOG(Log::k_FLG_GAME, "Combat", "fire",
-            ("source=%u ours=%d weapon=%d ammo=%d aim=(%d,%d,%d)\n",
-             pOwner_->id(), pOwner_->isOurAgent(), static_cast<int>(pWeaponClass_->getType()),
-             ammoRemaining(), dmg.aimedLocW.x, dmg.aimedLocW.y, dmg.aimedLocW.z))
+    if ( canShoot( ) && pOwner_ )
+    {
+        LOG( Log::k_FLG_GAME, "Combat", "fire",
+             ("source=%u ours=%d weapon=%d ammo=%d aim=(%d,%d,%d)\n", pOwner_->id( ), pOwner_->isOurAgent( ),
+               static_cast<int>( pWeaponClass_->getType( ) ), ammoRemaining( ), dmg.aimedLocW.x,
+               dmg.aimedLocW.y, dmg.aimedLocW.z) )
     }
     bool updateStats = true;
     if (isInstanceOf(Weapon::MediKit)) {
@@ -455,8 +469,14 @@ void WeaponInstance::fire(Mission *pMission, DamageToInflict &dmg, uint32_t elap
     } else {
         // Original instant path, with an optional local bullet-flight mode.
         InstantImpactShot shot(dmg);
-        if ((dmg.dtype == kDmgTypeBullet || dmg.dtype == kDmgTypeLaser) && g_Ctx.flyingBullets()) shot.launchBullets(pMission);
-        else shot.inflictDamage(pMission);
+        if ( (dmg.dtype == kDmgTypeBullet || dmg.dtype == kDmgTypeLaser) && g_Ctx.flyingBullets( ) )
+        {
+            shot.launchBullets( pMission );
+        }
+        else
+        {
+            shot.inflictDamage( pMission );
+        }
     }
 
     int ammoUsed = pWeaponClass_->ammoPerShot();

@@ -1,6 +1,6 @@
 #include "fs-engine/gfx/weatherpalettes.h"
 #include "fs-engine/gfx/flatlight.h"
-#include "fs-engine/gfx/scenelighting.h"
+#include "fs-utils/debug/debug.h"
 #include "sdl/system_sdl.h"
 #include <cstdio>
 #include <cstdlib>
@@ -265,7 +265,7 @@ void renderer( )
 {
     Display display;
     display.open( );
-    auto& c = fs_eng::SceneLighting::instance( );
+    auto& c = DebugConsole::instance( );
     c.environment = { };
     c.environment.cycle = c.environment.sync = 0;
     c.environment.transition = 0;

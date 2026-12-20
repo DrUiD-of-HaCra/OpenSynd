@@ -19,10 +19,11 @@
 
 add_executable(test-engine
     testcase.cpp
-    camerazoomtest.cpp
+    inputtest.cpp
     animationplayertest.cpp)
 
 target_link_libraries(test-engine PRIVATE Catch2::Catch2WithMain Freesynd::Utils Freesynd::Engine)
+target_compile_definitions( test-engine PRIVATE FS_TEST_ARTIFACTS="${CMAKE_BINARY_DIR}/test-artifacts" )
 
 # catch_discover_tests(test-kernel)
 add_test(test-engine test-engine)

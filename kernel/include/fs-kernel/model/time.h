@@ -55,8 +55,11 @@ public:
     // Return the campaign hour including the fraction since the last hour.
     double fractionalHour( ) const
     {
-        return currentHour_ + double( timeElapsed_ ) / hourDurationInMs_;
+        return currentHour_ + timeElapsed_;
     }
+
+    // Format the campaign time for the heads-up display.
+    std::string hudText( ) const;
 
     //! adds the given elapsed milliseconds to the current time
     uint32_t updateTime(uint32_t elapsed);
@@ -74,19 +77,19 @@ public:
     uint32_t diffInDays(const GameTime &previousTime);
 
 protected:
-    /*! Number of millisecond for an hour in the game.*/
-    static const int kDefaultHourDurationInMs;
-
     /*! Stores the current hour. */
     uint32_t currentHour_;
     /*! Stores the current day. */
     uint32_t currentDay_;
     /*! Stores the current year. */
     uint32_t currentYear_;
-    /*! How long does an hour in millisecond. */
+    /*! Cheat override in milliseconds; zero follows env.day_seconds. */
     uint32_t hourDurationInMs_;
-    /*! Time in millisecond since the last time update.*/
-    uint32_t timeElapsed_;
+    /*! Fraction of a game hour carried to the next update. */
+    double timeElapsed_; // fractional game hour, independent of the configured day length
+
+    // Return the simulation duration of a campaign hour.
+    double hourDuration( ) const;
 };
 
 }; // end of namespace

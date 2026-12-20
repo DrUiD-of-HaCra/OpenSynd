@@ -28,6 +28,7 @@
 
 #include <math.h>
 #include <list>
+#include <random>
 
 #include "fs-kernel/model/mapobject.h"
 #include "fs-utils/misc/timer.h"
@@ -243,8 +244,10 @@ public:
     void draw(const Point2D &screenPos) override;
 
     void handleHit(DamageToInflict &d) override;
+
     //! Local traffic model: alternating axes, with an all-stop transition.
-    bool allowsTraffic(bool alongX) const {
+    bool allowsTraffic( bool alongX ) const
+    {
         return animOffset_ == (alongX ? 0 : 2);
     }
 
@@ -283,25 +286,38 @@ public:
 
     void draw(const Point2D &screenPos) override;
 
-    void playLightOffAnimation() {
-        animationPlayer_->play(animLigthOff_, 0, static_cast<uint32_t> (30000 + (rand() % 30000)));
+    // Keep facade timing and transitions on the same per-window stream.
+    void playLightOffAnimation( )
+    {
+        animationPlayer_->play( animLigthOff_, 0, 30000 + windowRandom_( ) % 30000 );
     }
 
-    void playLightSwitchingAnimation() {
-        animationPlayer_->play(animLigthSwitching_, 0, static_cast<uint32_t> (1000 + (rand() % 1000)));
+    // Vary the duration of a light switching on.
+    void playLightSwitchingAnimation( )
+    {
+        animationPlayer_->play( animLigthSwitching_, 0, 1000 + windowRandom_( ) % 1000 );
     }
 
-    void playShowPedAnimation() {
-        animationPlayer_->play(animShowPed_, 0, static_cast<uint32_t> (15000 + (rand() % 5000)));
+    // Hold the silhouette for a repeatable interval.
+    void playShowPedAnimation( )
+    {
+        animationPlayer_->play( animShowPed_, 0, 15000 + windowRandom_( ) % 5000 );
     }
 
-    void playedDisappearAnimation() {
-        animationPlayer_->play(animPedDisappears_);
+    // Start the silhouette's exit animation.
+    void playedDisappearAnimation( )
+    {
+        animationPlayer_->play( animPedDisappears_ );
     }
 
-    void playLightOnAnimation() {
-        animationPlayer_->play(animLightOn_, 0, static_cast<uint32_t> (30000 + (rand() % 30000)));
+    // Keep the window lit for 30 to 60 seconds.
+    void playLightOnAnimation( )
+    {
+        animationPlayer_->play( animLightOn_, 0, 30000 + windowRandom_( ) % 30000 );
     }
+
+private:
+    std::minstd_rand windowRandom_;
 
 protected:
     void handleAnimationEnded() override;

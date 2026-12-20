@@ -21,10 +21,12 @@
 #include "sdlmixeraudio.h"
 
 #include <SDL.h>
+#include <mutex>
 #include <SDL_mixer.h>
 #include "adlmidi.h"
 
 #include "fs-utils/log/log.h"
+#include "fs-utils/debug/debug.h"
 #include "sdlmixersound.h"
 
 
@@ -33,6 +35,8 @@
  * This flag is used to control the execution of the callback
  */
 static Uint32 is_playing = 0;
+// Never call SDL_mixer functions while holding this mutex.
+static std::mutex musicMutex;
 //! The final format for audio
 static struct ADLMIDI_AudioFormat s_audioFormat;
 /*!
@@ -41,6 +45,30 @@ static struct ADLMIDI_AudioFormat s_audioFormat;
  * The bank corresponding to Syndicate was 19.
  */
 static struct ADL_MIDIPlayer    *pMidiPlayer = NULL;
+
+// Accessed only by the single SDL audio thread. Publish completed samples via SPSC.
+static fs_utl::DebugClock::time_point audioMixStart;
+static uint64_t musicSynthesisNs = 0;
+static bool audioMixPending = false;
+
+// Posteffects include the custom ADLMIDI hook and all sound channels.
+// Keep playback advancing so background gameplay does not queue old sounds.
+static void SDLCALL silenceUnfocusedOutput( int, void* stream, int len, void* context )
+{
+    if ( !static_cast<std::atomic<bool>*>( context )->load( ) )
+    {
+        // Mix_OpenAudio requests MIX_DEFAULT_FORMAT (signed 16-bit PCM).
+        SDL_memset( stream, 0, len );
+    }
+    if ( audioMixPending )
+    {
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::nanoseconds>( fs_utl::DebugClock::now( ) - audioMixStart )
+                .count( );
+        fs_utl::AudioTelemetry::instance( ).record( static_cast<uint64_t>( elapsed ), musicSynthesisNs );
+        audioMixPending = false;
+    }
+}
 
 /**
  * This is the audio callback function that SDL_Mixer will call when playing the music.
@@ -51,6 +79,11 @@ static struct ADL_MIDIPlayer    *pMidiPlayer = NULL;
  */
 void fs_audio_callback(void *midi_player, Uint8 *stream, int len)
 {
+    audioMixStart = fs_utl::DebugClock::now( );
+    musicSynthesisNs = 0;
+    audioMixPending = true;
+    std::lock_guard<std::mutex> lock( musicMutex );
+    SDL_memset( stream, 0, len );
     if (!is_playing)
       return;
 
@@ -60,10 +93,14 @@ void fs_audio_callback(void *midi_player, Uint8 *stream, int len)
     int samples_count = len / s_audioFormat.containerSize;
 
     /* Take some samples from the ADLMIDI */
+    const auto synthesisStart = fs_utl::DebugClock::now( );
     samples_count = adl_playFormat(p, samples_count,
                                    stream,
                                    stream + s_audioFormat.containerSize,
                                    &s_audioFormat);
+    musicSynthesisNs = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>( fs_utl::DebugClock::now( ) - synthesisStart )
+            .count( ) );
 
     if(samples_count <= 0)
     {
@@ -79,7 +116,11 @@ SdlMixerAudio::SdlMixerAudio() {
     pMidiPlayer = nullptr;
 }
 
-SdlMixerAudio::~SdlMixerAudio() {}
+// Release the SDL mixer audio resources.
+SdlMixerAudio::~SdlMixerAudio( )
+{
+    quit( );
+}
 
 /*!
  * Initialize the audio system using SDL_Mixer.
@@ -89,7 +130,8 @@ SdlMixerAudio::~SdlMixerAudio() {}
  * \param chunksize Chunsize
  * \return True is initialization is ok.
  */
-bool SdlMixerAudio::init(EFrequency freq, EFormat fmt, EChannel chan, int chunksize) {
+bool SdlMixerAudio::init( EFrequency freq, [[maybe_unused]] EFormat fmt, EChannel chan, int chunksize )
+{
 
     LOG(Log::k_FLG_SND, "SdlMixerAudio", "init", ("Initializing sound system with SDL_Mixer..."));
 
@@ -97,6 +139,10 @@ bool SdlMixerAudio::init(EFrequency freq, EFormat fmt, EChannel chan, int chunks
         FSERR(Log::k_FLG_SND, "SdlMixerAudio", "init", ("SDL Mixer has already been initialized."));
         return true;
     }
+    // Construct the recorder before entering the realtime callback thread.
+    auto& audioTelemetry = fs_utl::AudioTelemetry::instance( );
+    audioTelemetry.setAvailable( false );
+    audioTelemetry.take( );
 
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
         FSERR(Log::k_FLG_SND, "SdlMixerAudio", "init", ("Failed initialize SDL Audio module."));
@@ -147,11 +193,21 @@ bool SdlMixerAudio::init(EFrequency freq, EFormat fmt, EChannel chan, int chunks
 
     if (Mix_OpenAudio(frequency, format, channel, chunksize) < 0) {
         FSERR(Log::k_FLG_SND, "SdlMixerAudio", "init", ("Failed to initialize SDL Mixer."));
+        adl_close( pMidiPlayer );
+        pMidiPlayer = nullptr;
         return false;
     }
 
     // We set a hook so that we don't use SDL_Mixer built-in music playback but libADLMidi
-    Mix_HookMusic(fs_audio_callback, pMidiPlayer);
+    if ( !Mix_RegisterEffect( MIX_CHANNEL_POST, silenceUnfocusedOutput, nullptr, &windowFocused_ ) )
+    {
+        FSERR( Log::k_FLG_SND, "SdlMixerAudio", "init",
+               ("Cannot register focus muting: %s", Mix_GetError( )) );
+        Mix_CloseAudio( );
+        adl_close( pMidiPlayer );
+        pMidiPlayer = nullptr;
+        return false;
+    }
 
     initObtainedAudioFormat();
     adl_setNumChips(pMidiPlayer, 1);
@@ -160,7 +216,10 @@ bool SdlMixerAudio::init(EFrequency freq, EFormat fmt, EChannel chan, int chunks
 
     LOG(Log::k_FLG_SND, "Audio", "init", ("Sound system initialized"));
 
+    is_playing = 0;
+    Mix_HookMusic( fs_audio_callback, pMidiPlayer );
     initialized_ = true;
+    audioTelemetry.setAvailable( true );
     return true;
 }
 
@@ -213,16 +272,24 @@ void SdlMixerAudio::initObtainedAudioFormat() {
  * \return True if ok.
  */
 bool SdlMixerAudio::quit(void) {
-    if (Mix_QuerySpec(0, 0, 0) > 0) {
-        Mix_HaltMusic();
+    if ( initialized_ )
+    {
+        // Detach and wait for the running callback before releasing its player.
+        Mix_HookMusic( nullptr, nullptr );
         Mix_HaltChannel(-1);
+        Mix_UnregisterEffect( MIX_CHANNEL_POST, silenceUnfocusedOutput );
         Mix_CloseAudio();
-        adl_close(pMidiPlayer);
-        initialized_ = false;
-        pMidiPlayer = nullptr;
-        return true;
     }
-    return false;
+    std::lock_guard<std::mutex> lock( musicMutex );
+    is_playing = 0;
+    if ( pMidiPlayer )
+    {
+        adl_close( pMidiPlayer );
+    }
+    pMidiPlayer = nullptr;
+    initialized_ = false;
+    fs_utl::AudioTelemetry::instance( ).setAvailable( false );
+    return true;
 }
 
 /*!
@@ -299,53 +366,48 @@ std::unique_ptr<Sound> SdlMixerAudio::createSound() {
 }
 
 bool SdlMixerAudio::openFile(std::string path) {
-    if (adl_openFile(pMidiPlayer, path.c_str()) < 0) {
-        FSERR(Log::k_FLG_SND, "SdlMixerAudio", "openFile", ("Couldn't open music file: %s\n", adl_errorInfo(pMidiPlayer)));
-        SDL_CloseAudio();
-        adl_close(pMidiPlayer);
+    std::lock_guard<std::mutex> lock( musicMutex );
+    is_playing = 0;
+    if ( !initialized_ || !pMidiPlayer )
+    {
         return false;
     }
-    //Mix_PauseMusic();
-    is_playing = 0;
-
+    if (adl_openFile(pMidiPlayer, path.c_str()) < 0) {
+        FSERR( Log::k_FLG_SND, "SdlMixerAudio", "openFile",
+               ("Couldn't open music file: %s", adl_errorInfo( pMidiPlayer )) );
+        return false;
+    }
     return true;
 }
 
-/*!
- * A XMI file used in Syndicate can contain multiple songs.
- * @param songNb The song to play
- * @param loop True to play the sing indefinitly
- */
 void SdlMixerAudio::playMusic(int songNb, bool loop) {
-    pauseMusic();
-    // We use the loop marker that are in the file
+    std::lock_guard<std::mutex> lock( musicMutex );
+    if ( !initialized_ || !pMidiPlayer )
+    {
+        return;
+    }
+    is_playing = 0;
     adl_setLoopEnabled(pMidiPlayer, loop ? 1 : 0);
     adl_selectSongNum(pMidiPlayer, songNb);
-    resumeMusic();
-}
-
-/*!
- * @brief 
- */
-void SdlMixerAudio::pauseMusic() {
-    is_playing = 0;
-    Mix_PauseMusic();
-}
-
-/*!
- * @brief 
- */
-void SdlMixerAudio::resumeMusic() {
     is_playing = 1;
-    Mix_ResumeMusic();
 }
 
-/*!
- * @brief 
- */
-void SdlMixerAudio::stopMusic() {
+void SdlMixerAudio::pauseMusic() {
+    std::lock_guard<std::mutex> lock( musicMutex );
     is_playing = 0;
-    //Mix_HaltMusic();
+}
+
+void SdlMixerAudio::resumeMusic() {
+    std::lock_guard<std::mutex> lock( musicMutex );
+    if ( initialized_ && pMidiPlayer )
+    {
+        is_playing = 1;
+    }
+}
+
+void SdlMixerAudio::stopMusic() {
+    std::lock_guard<std::mutex> lock( musicMutex );
+    is_playing = 0;
 }
 
 }

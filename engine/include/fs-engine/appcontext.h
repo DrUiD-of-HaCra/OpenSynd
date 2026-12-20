@@ -44,7 +44,8 @@ public:
     {
         int speed = 60;      // tiles/s
         int length = 25;     // percent of a tile
-        int intensity = 100; // percent RGB brightness, not damage
+        int intensity = 100; // percent RGB brightness and moving-light power, not damage
+        int fadeMs = 120;    // simulation ms of light fade after contact, 0 disables fade
     };
     // Stable weapon IDs from weapons.dat; engine does not depend on kernel.
     inline static constexpr std::array<int, 6> kBulletWeaponTypes{ 1, 3, 4, 5, 8, 6 };
@@ -57,51 +58,145 @@ public:
     // Update the flight and trail settings for this weapon type.
     void setBulletProfile( int weaponType, BulletProfile profile );
 
+    // Persist projectile settings to the user configuration.
+    void saveBulletProfiles( );
+
+    // Register the projectile tuning commands.
+    void registerBulletConsole( );
+
+    // Remove the projectile tuning commands.
+    void unregisterBulletConsole( );
+    AppContext();
+    ~AppContext();
+
+    //! Reads the game config file from the given path
+    void readConfiguration(const std::string& iniPath, const std::string& userConfFolder);
+
+    bool isFullScreen() { return fullscreen_; }
+
+    // Return the requested integer window scale.
+    int getWindowScale( ) const
+    {
+        return windowScale_;
+    }
+
+    // Check whether fractional window scaling is enabled.
+    bool isFreeScaling( ) const
+    {
+        return freeScaling_;
+    }
+
+    // Return the configured window width in pixels.
+    int getWindowWidth( ) const
+    {
+        return windowWidth_;
+    }
+
+    // Return the configured window height in pixels.
+    int getWindowHeight( ) const
+    {
+        return windowHeight_;
+    }
+
+    bool isPlayIntro() { return playIntro_; }
+
+    bool isTestFiles() { return test_files_; }
+    //! Return the sound volume parameter
     enum class CombatOption { ExperimentalIPA, ExperimentalChest, FriendlyFire, FlyingBullets, AimCursor, CooldownRing, Weather, Foreground, Count };
     // Save one combat preference while retaining the other profile settings.
     void updateCombatOption( CombatOption option, bool enabled );
 
-    // Return the active ipa model preference.
-    bool experimentalIPA( ) const { return combatOptions_[0]; }
+    // Persist the display and audio values together.
+    void updatePreferences( bool fullscreen, int scale, int sound, int music );
 
-    // Change the ipa model option for this session.
-    void setExperimentalIPA( bool enabled ) { combatOptions_[0] = enabled; }
+    // Read the saved music volume.
+    int getMusicVolume( ) const
+    {
+        return musicVolume_;
+    }
 
-    // Return the active chest model preference.
-    bool experimentalChest( ) const { return combatOptions_[1]; }
+    int getSoundVolume() { return soundVolume_; }
 
-    // Change the chest model option for this session.
-    void setExperimentalChest( bool enabled ) { combatOptions_[1] = enabled; }
+    // Return the configured camera pan speed in pixels per second.
+    int cameraSpeed( ) const
+    {
+        return cameraSpeed_;
+    }
 
-    // Return the active friendly fire preference.
-    bool friendlyFire( ) const { return combatOptions_[2]; }
+    // Apply the camera speed and save it to the user configuration.
+    void updateCameraSpeed( int speed );
 
-    // Change the friendly fire option for this session.
-    void setFriendlyFire( bool enabled ) { combatOptions_[2] = enabled; }
+    // Check whether the settings enable experimental IPA rules.
+    bool experimentalIPA( ) const
+    {
+        return experimentalIPA_;
+    }
 
-    // Return the active flying bullets preference.
-    bool flyingBullets( ) const { return combatOptions_[3]; }
+    // Toggle experimental IPA rules.
+    void setExperimentalIPA( bool enabled )
+    {
+        experimentalIPA_ = enabled;
+    }
 
-    // Change the flying bullets option for this session.
-    void setFlyingBullets( bool enabled ) { combatOptions_[3] = enabled; }
+    // Apply and save the setting for experimental IPA rules.
+    void updateExperimentalIPA( bool enabled );
 
-    // Return the active aim cursor preference.
-    bool aimCursor( ) const { return combatOptions_[4]; }
+    // Check whether the settings enable experimental chest implant rules.
+    bool experimentalChest( ) const
+    {
+        return experimentalChest_;
+    }
 
-    // Change the aim cursor option for this session.
-    void setAimCursor( bool enabled ) { combatOptions_[4] = enabled; }
+    // Toggle experimental chest implant rules.
+    void setExperimentalChest( bool enabled )
+    {
+        experimentalChest_ = enabled;
+    }
 
-    // Return the active cooldown ring preference.
-    bool cooldownRing( ) const { return combatOptions_[5]; }
+    // Apply and save the setting for experimental chest implant rules.
+    void updateExperimentalChest( bool enabled );
 
-    // Change the cooldown ring option for this session.
-    void setCooldownRing( bool enabled ) { combatOptions_[5] = enabled; }
+    // Check whether the settings enable friendly fire for the squad.
+    bool friendlyFire( ) const
+    {
+        return friendlyFire_;
+    }
 
-    // Apply the regional weather profile to this mission.
-    bool weatherEnabled( ) const { return combatOptions_[6]; }
+    // Check whether the settings enable rectangle selection.
+    bool rtsSelection( ) const
+    {
+        return rtsSelection_;
+    }
 
-    // Reveal squad members when foreground scenery covers them.
-    bool foregroundCutout( ) const { return combatOptions_[7]; }
+    // Check whether the settings enable foreground cutouts around agents.
+    bool foregroundCutout( ) const
+    {
+        return foregroundCutout_;
+    }
+
+    // Toggle foreground cutouts around agents.
+    void setForegroundCutout( bool enabled )
+    {
+        foregroundCutout_ = enabled;
+    }
+
+    // Toggle rectangle selection.
+    void setRtsSelection( bool enabled )
+    {
+        rtsSelection_ = enabled;
+    }
+
+    // Check whether the settings enable formation movement.
+    bool squadFormation( ) const
+    {
+        return squadFormation_;
+    }
+
+    // Check whether the settings enable idle agent observation.
+    bool agentObservation( ) const
+    {
+        return agentObservation_;
+    }
 
     // Check whether the settings enable civilian reactions to nearby shots.
     bool civilianStress( ) const
@@ -136,6 +231,18 @@ public:
         return agentLoot_;
     }
 
+    // Check whether the settings enable projectile flight.
+    bool flyingBullets( ) const
+    {
+        return flyingBullets_;
+    }
+
+    // Toggle projectile flight.
+    void setFlyingBullets( bool enabled )
+    {
+        flyingBullets_ = enabled;
+    }
+
     // Toggle looting by enemy agents.
     void setAgentLoot( bool enabled )
     {
@@ -160,29 +267,89 @@ public:
         civilianStress_ = enabled;
     }
 
-    AppContext();
-    ~AppContext();
+    // Toggle idle agent observation.
+    void setAgentObservation( bool enabled )
+    {
+        agentObservation_ = enabled;
+    }
 
-    //! Reads the game config file from the given path
-    void readConfiguration(const std::string& iniPath, const std::string& userConfFolder);
+    // Check whether the settings enable smoothed squad movement.
+    bool movementSmoothing( ) const
+    {
+        return movementSmoothing_;
+    }
 
-    bool isFullScreen() { return fullscreen_; }
-    int getWindowScale() const { return windowScale_; }
-    bool isFreeScaling() const { return freeScaling_; }
-    int getWindowWidth() const { return windowWidth_; }
-    int getWindowHeight() const { return windowHeight_; }
+    // Toggle smoothed squad movement.
+    void setMovementSmoothing( bool enabled )
+    {
+        movementSmoothing_ = enabled;
+    }
 
-    bool isPlayIntro() { return playIntro_; }
+    // Toggle formation movement.
+    void setSquadFormation( bool enabled )
+    {
+        squadFormation_ = enabled;
+    }
 
-    bool isTestFiles() { return test_files_; }
-    //! Return the sound volume parameter
-    int getSoundVolume() { return soundVolume_; }
+    // Check whether the settings enable soft pedestrian collisions.
+    bool softPedCollision( ) const
+    {
+        return softPedCollision_;
+    }
 
-    // Return the persistent music level.
-    int getMusicVolume( ) const { return musicVolume_; }
+    // Toggle soft pedestrian collisions.
+    void setSoftPedCollision( bool enabled )
+    {
+        softPedCollision_ = enabled;
+    }
 
-    // Save basic preferences before changing their in-memory values.
-    void updatePreferences( bool fullscreen, int scale, int sound, int music );
+    // Toggle friendly fire for the squad.
+    void setFriendlyFire( bool enabled )
+    {
+        friendlyFire_ = enabled;
+    }
+
+    // Apply and save the setting for friendly fire for the squad.
+    void updateFriendlyFire( bool enabled );
+
+    // Check whether the settings enable regional weather.
+    bool weatherEnabled( ) const
+    {
+        return weatherEnabled_;
+    }
+
+    // Apply and save the setting for regional weather.
+    void updateWeatherEnabled( bool enabled );
+
+    // Check whether the settings enable the mission aim cursor.
+    bool aimCursor( ) const
+    {
+        return aimCursor_;
+    }
+
+    // Check whether the settings enable the shot cooldown ring.
+    bool cooldownRing( ) const
+    {
+        return cooldownRing_;
+    }
+
+    // Toggle the mission aim cursor.
+    void setAimCursor( bool enabled )
+    {
+        aimCursor_ = enabled;
+    }
+
+    // Toggle the shot cooldown ring.
+    void setCooldownRing( bool enabled )
+    {
+        cooldownRing_ = enabled;
+    }
+
+    // Apply and save the setting for the mission aim cursor.
+    void updateAimCursor( bool enabled );
+
+    // Apply and save the setting for the shot cooldown ring.
+    void updateCooldownRing( bool enabled );
 
     // Save the scaling mode without changing other preferences.
     void updateFreeScaling( bool enabled );
@@ -206,16 +373,14 @@ private:
     void readOrCreateUserConf(const std::string& userConfFolder);
     bool updateUserConf(const ConfigFile& userConf, const std::filesystem::path userConfPath);
 
+    // Add the weapon-specific settings to the supplied configuration.
+    void addBulletProfiles( ConfigFile& conf ) const;
+
+    // Return the starting flight and trail settings for the weapon.
+    static BulletProfile defaultBulletProfile( int weaponType );
+
 private:
     /*! True means the game will run in fullscreen. */
-    static BulletProfile defaultBulletProfile( int weaponType );
-    std::array<BulletProfile, 6> bulletProfiles_{};
-    std::array<bool, static_cast<size_t>( CombatOption::Count )> combatOptions_{true,true,false,true,true,true,true,true};
-    bool civilianStress_ = true;
-    int npcFleeSpeed_ = 250;
-    bool criminalSurvival_ = true;
-    bool corpseReactions_ = true;
-    bool agentLoot_ = true;
     bool fullscreen_;
     int windowScale_;
     bool freeScaling_ = false;
@@ -233,8 +398,28 @@ private:
     ConfigFile  *language_;
     fs_eng::FS_Lang curr_language_;
     //! Volume of sound : from 0 to 128
-    int soundVolume_;
     int musicVolume_ = 100;
+    int soundVolume_;
+    int cameraSpeed_ = 480;
+    bool experimentalIPA_ = true;
+    bool experimentalChest_ = true;
+    bool friendlyFire_ = false;
+    bool weatherEnabled_ = true;
+    bool aimCursor_ = true;
+    bool cooldownRing_ = true;
+    bool rtsSelection_ = true;
+    bool foregroundCutout_ = true;
+    bool squadFormation_ = true;
+    bool agentObservation_ = true;
+    bool civilianStress_ = true;
+    int npcFleeSpeed_ = 250;
+    bool criminalSurvival_ = true;
+    bool corpseReactions_ = true;
+    bool agentLoot_ = true;
+    bool flyingBullets_ = true;
+    std::array<BulletProfile, 6> bulletProfiles_{ };
+    bool movementSmoothing_ = true;
+    bool softPedCollision_ = true;
 };
 
 }

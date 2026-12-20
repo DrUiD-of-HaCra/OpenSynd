@@ -46,10 +46,38 @@ Map::~Map()
     delete[] a_tiles_;
 }
 
-bool Map::loadMap(uint8_t * mapData)
+// Load the tile map and initialize its geometry.
+bool Map::loadMap( const uint8_t* mapData, size_t size )
 {
-    ++geometryRevision_;
     LOG(Log::k_FLG_GFX, "Map", "loadMap", ("Loading Map %d.", id_));
+    if ( !mapData || size < 12 )
+    {
+        return false;
+    }
+    const uint32_t x = fs_utl::READ_LE_UINT32( mapData );
+    const uint32_t y = fs_utl::READ_LE_UINT32( mapData + 4 );
+    const uint32_t depth = fs_utl::READ_LE_UINT32( mapData + 8 );
+    // Original coordinates use one byte per axis; bound allocation and int arithmetic.
+    if ( !x || !y || !depth || x > 256 || y > 256 || depth > 128 )
+    {
+        return false;
+    }
+    const size_t columns = static_cast<size_t>( x ) * y;
+    if ( columns > (size-12) / 4 )
+    {
+        return false;
+    }
+    for ( size_t i = 0; i < columns; ++i )
+    {
+        const size_t offset = fs_utl::READ_LE_UINT32( mapData + 12 + i * 4 );
+        if ( offset < columns * 4 || offset > size - 12 || depth > size - 12 - offset )
+        {
+            return false;
+        }
+    }
+    delete[] a_tiles_;
+    a_tiles_ = nullptr;
+    ++geometryRevision_;
     max_x_ = fs_utl::READ_LE_UINT32(mapData + 0);
     max_y_ = fs_utl::READ_LE_UINT32(mapData + 4);
     max_z_ = fs_utl::READ_LE_UINT32(mapData + 8);
@@ -196,7 +224,8 @@ TilePoint Map::screenToTilePoint(int x, int y)
     return mtp;
 }
 
-int Map::maxZAt(int x, int y)
+// Return the maximum map height at this position.
+int Map::maxZAt( [[maybe_unused]] int x, [[maybe_unused]] int y )
 {
     assert(x < max_x_);
     assert(y < max_y_);
@@ -243,10 +272,10 @@ int Map::tileAt(int x, int y, int z)
 
 void Map::patchMap(int x, int y, int z, uint8_t tileNum)
 {
-    ++geometryRevision_;
     assert((x >= 0 && x < max_x_)
         && (y >= 0 && y < max_y_)
         && (z >= 0 && z < max_z_));
+    ++geometryRevision_;
     a_tiles_[(y * max_x_ + x) * max_z_ + z] = tileManager_->getTile(tileNum);
 }
 
@@ -330,7 +359,7 @@ MiniMap::MiniMap(Map *p_map) {
         return;
     }
     for (unsigned short y = 0; y < mmax_y_; y++) {
-        unsigned short yadd = y * mmax_x_;
+        const int yadd = y * mmax_x_;
         for (unsigned short x = 0; x < mmax_x_; x++) {
             fs_eng::Tile::EType type = p_map->getTileAt(x, y, 0)->type();
             a_minimap_[x + yadd] = minimap_colours_[type];

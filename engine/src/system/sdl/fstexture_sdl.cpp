@@ -29,6 +29,44 @@
 
 namespace fs_eng {
 
+// Return the CPU-side texture used for pixel sampling.
+SDL_Texture* FSTextureSDL::cpuTexture( )
+{
+    const auto& frame = CpuMapFrame::active;
+    if ( cpuOwner_.lock( ) != frame )
+    {
+        if ( cpuTexture_ && !cpuOwner_.expired( ) )
+        {
+            SDL_DestroyTexture( cpuTexture_ );
+        }
+        cpuTexture_ = nullptr;
+        cpuOwner_ = frame;
+    }
+    if ( !cpuTexture_ )
+    {
+        if ( !pSurface_ )
+        {
+            throw InitializationFailedException( "CPU map requires a retained source surface" );
+        }
+        cpuTexture_ = SDL_CreateTextureFromSurface( frame->renderer, pSurface_ );
+        if ( !cpuTexture_ )
+        {
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+    }
+    Uint8 r;
+    Uint8 g;
+    Uint8 b;
+    Uint8 alpha;
+    SDL_BlendMode blend;
+    SDL_GetTextureColorMod( pTexture_, &r, &g, &b );
+    SDL_GetTextureAlphaMod( pTexture_, &alpha );
+    SDL_GetTextureBlendMode( pTexture_, &blend );
+    SDL_SetTextureColorMod( cpuTexture_, r, g, b );
+    SDL_SetTextureAlphaMod( cpuTexture_, alpha );
+    SDL_SetTextureBlendMode( cpuTexture_, blend );
+    return cpuTexture_;
+}
 
 // Draw the texture with foreground cutouts applied.
 bool FSTextureSDL::renderForeground( Point2D src, Point2D dst, int width, int height, int ratio,
@@ -87,6 +125,41 @@ bool FSTextureSDL::renderForeground( Point2D src, Point2D dst, int width, int he
     if ( !removed )
     {
         return false;
+    }
+    if ( const auto& cpu = CpuMapFrame::active )
+    {
+        auto* surface = SDL_CreateRGBSurfaceWithFormatFrom( foregroundPixels_.data( ), w, h, 32, w * 4,
+                                                            SDL_PIXELFORMAT_ARGB8888 );
+        auto* texture = surface ? SDL_CreateTextureFromSurface( cpu->renderer, surface ) : nullptr;
+        if ( !texture )
+        {
+            if ( surface )
+            {
+                SDL_FreeSurface( surface );
+            }
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+        Uint8 r;
+        Uint8 g;
+        Uint8 b;
+        Uint8 alpha;
+        SDL_GetTextureColorMod( pTexture_, &r, &g, &b );
+        SDL_GetTextureAlphaMod( pTexture_, &alpha );
+        SDL_SetTextureBlendMode( texture, SDL_BLENDMODE_BLEND );
+        SDL_SetTextureColorMod( texture, r, g, b );
+        SDL_SetTextureAlphaMod( texture, alpha );
+        const SDL_Rect destination{ dst.x, dst.y, w, h };
+        const int status = SDL_RenderCopy( cpu->renderer, texture, nullptr, &destination );
+        SDL_DestroyTexture( texture );
+        SDL_FreeSurface( surface );
+        if ( status != 0 )
+        {
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+        if ( !cpu->verify )
+        {
+            return true;
+        }
     }
     if ( !foregroundTexture_ || foregroundWidth_ < w || foregroundHeight_ < h )
     {
@@ -314,6 +387,12 @@ void FSTextureSDL::freeSurface() {
  * @brief 
  */
 void FSTextureSDL::freeTexture() {
+    if ( cpuTexture_ && !cpuOwner_.expired( ) )
+    {
+        SDL_DestroyTexture( cpuTexture_ );
+    }
+    cpuTexture_ = nullptr;
+    cpuOwner_.reset( );
     if( pTexture_ != NULL ) {
         SDL_DestroyTexture( pTexture_ );
         pTexture_ = NULL;
@@ -342,6 +421,17 @@ void FSTextureSDL::render(Point2D src, Point2D dst, int width, int height) {
     //Set rendering space and render to screen
     SDL_Rect renderQuad = { dst.x, dst.y, width, height };
     SDL_Rect tileQuad = { src.x, src.y, width, height };
+    if ( const auto& cpu = CpuMapFrame::active )
+    {
+        if ( SDL_RenderCopy( cpu->renderer, cpuTexture( ), &tileQuad, &renderQuad ) != 0 )
+        {
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+        if ( !cpu->verify )
+        {
+            return;
+        }
+    }
     if (!SDL_RenderCopy( pRenderer_, pTexture_, &tileQuad, &renderQuad )) {
         //printf("Failed to copy: %s\n", SDL_GetError());
     }
@@ -357,6 +447,17 @@ void FSTextureSDL::renderStretch(Point2D src, Point2D dst, int width, int height
     //Set rendering space and render to screen
     SDL_Rect renderQuad = { dst.x, dst.y, width*ratio, height*ratio };
     SDL_Rect tileQuad = { src.x, src.y, width, height};
+    if ( const auto& cpu = CpuMapFrame::active )
+    {
+        if ( SDL_RenderCopy( cpu->renderer, cpuTexture( ), &tileQuad, &renderQuad ) != 0 )
+        {
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+        if ( !cpu->verify )
+        {
+            return;
+        }
+    }
     if (!SDL_RenderCopy( pRenderer_, pTexture_, &tileQuad, &renderQuad )) {
         //printf("Failed to copy: %s\n", SDL_GetError());
     }
@@ -382,6 +483,17 @@ void FSTextureSDL::renderExtended(Point2D src, Point2D dst, int width, int heigh
     SDL_Rect renderQuad = { dst.x, dst.y, width*ratio, height*ratio };
     SDL_Rect tileQuad = { src.x, src.y, width, height};
     SDL_RendererFlip flip = flipped ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+    if ( const auto& cpu = CpuMapFrame::active )
+    {
+        if ( SDL_RenderCopyEx( cpu->renderer, cpuTexture( ), &tileQuad, &renderQuad, 0, nullptr, flip ) != 0 )
+        {
+            throw InitializationFailedException( SDL_GetError( ) );
+        }
+        if ( !cpu->verify )
+        {
+            return;
+        }
+    }
     if (!SDL_RenderCopyEx( pRenderer_, pTexture_, &tileQuad, &renderQuad, 0, NULL, flip )) {
         //printf("Failed to copy: %s\n", SDL_GetError());
     }

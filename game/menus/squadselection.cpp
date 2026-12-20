@@ -20,10 +20,13 @@
 
 #include "menus/squadselection.h"
 
+#include <algorithm>
+
 #include "fs-kernel/model/ped.h"
 #include "fs-kernel/model/vehicle.h"
-#include "fs-kernel/mgr/missionmanager.h"
 #include "fs-kernel/model/mission.h"
+#include "fs-kernel/mgr/missionmanager.h"
+#include "fs-engine/appcontext.h"
 
 
 /*!
@@ -59,19 +62,34 @@ void SquadSelection::clear() {
     selected_agents_ = 0;
 }
 
-void SquadSelection::setIPAFromAgent(size_t slot,IPAStim::IPAType type,uint8_t percentage) {
-    if (!pSquad_ || slot>=fs_knl::Squad::kMaxSlot || !isAgentSelectable(slot)) return;
-    const bool group=isAgentSelected(slot);
-    for(size_t i=0;i<fs_knl::Squad::kMaxSlot;++i) {
-        if ((group ? isAgentSelected(i) : i==slot) && isAgentSelectable(i))
-            pSquad_->member(i)->setIPAAmount(type,percentage);
+// Apply the requested IPA percentage to the specified squad slot or its selected group.
+void SquadSelection::setIPAFromAgent( size_t slot, IPAStim::IPAType type, uint8_t percentage )
+{
+    auto sessionCommand = recordCommand( "ipa", { int64_t( slot ), int64_t( type ), percentage } );
+    if ( !pSquad_ || slot >= fs_knl::Squad::kMaxSlot || !isAgentSelectable( slot ) )
+    {
+        return;
+    }
+    const bool group = isAgentSelected( slot );
+    for ( size_t i = 0; i < fs_knl::Squad::kMaxSlot; ++i )
+    {
+        if ( (group ? isAgentSelected( i ) : i == slot) && isAgentSelectable( i ) )
+        {
+            pSquad_->member( i )->setIPAAmount( type, percentage );
+        }
     }
 }
 
-bool SquadSelection::selfDestructActive(fs_knl::Mission* mission) {
-    if (!pSquad_ || !selected_agents_ || leader_>=fs_knl::Squad::kMaxSlot || !isAgentSelected(leader_)) return false;
-    auto* agent=pSquad_->member(leader_);
-    return agent && agent->commitSuicide(mission);
+// Request self-destruction for the selected squad leader.
+bool SquadSelection::selfDestructActive( fs_knl::Mission* mission )
+{
+    auto sessionCommand = recordCommand( "suicide" );
+    if ( !pSquad_ || !selected_agents_ || leader_ >= fs_knl::Squad::kMaxSlot || !isAgentSelected( leader_ ) )
+    {
+        return false;
+    }
+    auto* agent = pSquad_->member( leader_ );
+    return agent && agent->commitSuicide( mission );
 }
 
 /*!
@@ -102,11 +120,11 @@ bool SquadSelection::selectAgent(size_t agentNo, bool addToGroup) {
         size_t oldSelection = selected_agents_;
         if (addToGroup) {
             // Add/remove to the group
-            selected_agents_ ^= 1 << agentNo;
+            selected_agents_ ^= size_t{ 1 } << agentNo;
             // check if leader was deselected
             checkLeader(agentNo);
         } else {
-            selected_agents_ = 1 << agentNo;
+            selected_agents_ = size_t{ 1 } << agentNo;
             leader_ = agentNo;
         }
 
@@ -123,7 +141,7 @@ bool SquadSelection::selectAgent(size_t agentNo, bool addToGroup) {
 void SquadSelection::deselectAgent(fs_knl::PedInstance *p_ped) {
     for (size_t i = fs_knl::Squad::kSlot1; i < fs_knl::Squad::kMaxSlot; i++) {
         if (pSquad_->member(i) == p_ped) {
-            selected_agents_ &= ~(1 << i);
+            selected_agents_ &= ~(size_t{ 1 } << i);
             // check if leader was deselected
             checkLeader(i);
             return;
@@ -140,12 +158,12 @@ void SquadSelection::selectAllAgents(bool b_selectAll) {
         // Select all agents
         for (size_t i = fs_knl::Squad::kSlot1; i < fs_knl::Squad::kMaxSlot; i++) {
             if (isAgentSelectable(i)) {
-                selected_agents_ |= (1 << i);
+                selected_agents_ |= (size_t{ 1 } << i);
             }
         }
     } else {
         // Deselect all except leader
-        selected_agents_ = (1 << leader_);
+        selected_agents_ = (size_t{ 1 } << leader_);
     }
 }
 
@@ -166,7 +184,8 @@ void SquadSelection::checkLeader(size_t agentNo) {
         // The leader has been deselected
         // find another leader among the remaining selection
         for (size_t i = fs_knl::Squad::kSlot1; i < fs_knl::Squad::kMaxSlot; i++) {
-            if (isAgentSelected(i) && isAgentSelectable(i)) {
+            if ( isAgentSelected( i ) && isAgentSelectable( i ) )
+            {
                 leader_ = i;
                 break;
             }
@@ -179,6 +198,7 @@ void SquadSelection::checkLeader(size_t agentNo) {
  * on the leader's weapon.
  */
 void SquadSelection::deselectWeaponOfSameCategory(fs_knl::Weapon *pWeaponFromLeader) {
+    auto sessionCommand = recordCommand( "holster" );
     bool categoryShooting = pWeaponFromLeader->canShoot();
     for (SquadSelection::Iterator it = begin(); it != end(); ++it) {
         fs_knl::PedInstance *pAgent = *it;
@@ -201,6 +221,7 @@ void SquadSelection::deselectWeaponOfSameCategory(fs_knl::Weapon *pWeaponFromLea
  * \param apply_to_all In case of Medikit, all selected agents must use one.
  */
 void SquadSelection::selectWeaponFromLeader(uint8_t weapon_idx, bool applySelectionToAll) {
+    auto sessionCommand = recordCommand( "weapon", { weapon_idx, applySelectionToAll } );
     fs_knl::PedInstance *pLeader = leader();
     fs_knl::WeaponInstance *pLeaderWeapon = pLeader->weapon(weapon_idx);
 
@@ -220,23 +241,46 @@ void SquadSelection::selectWeaponFromLeader(uint8_t weapon_idx, bool applySelect
 }
 
 /*!
- * Choose the first agent who has free space in his inventory and send
+ * Choose the nearest living pedestrian with free inventory space and send
  * him pickup weapon.
  * \param pWeapon The weapon to pickup
  * \param addAction True to add the action at the end of the list of action,
  * false to set as the only action.
  */
 void SquadSelection::pickupWeapon(fs_knl::WeaponInstance *pWeapon, bool addAction) {
+    size_t groundIndex = 0;
+    const auto& tape = fs_utl::SessionTape::instance( );
+    auto* mission = (tape.active && !tape.playing && !tape.applying && !tape.inTick)
+                        ? g_missionCtrl.mission( )
+                        : nullptr;
+    while ( mission && groundIndex < mission->numWeaponsOnGround( ) &&
+            mission->weaponOnGround( groundIndex ) != pWeapon )
+    {
+        ++groundIndex;
+    }
+    auto sessionCommand = recordCommand( "pickup", { int64_t( groundIndex ), addAction } );
+    if ( !pWeapon || pWeapon->hasOwner( ) || pWeapon->isDead( ) )
+    {
+        return;
+    }
+    fs_knl::PedInstance* receiver = nullptr;
     for (SquadSelection::Iterator it = begin(); it != end(); ++it)
     {
         fs_knl::PedInstance *pAgent = *it;
         // Agent has space in inventory
-        if (pAgent->numWeapons() < fs_knl::WeaponHolder::kMaxHoldedWeapons) {
-            fs_knl::MovementAction * pActions = pAgent->createActionPickup(pWeapon);
-            pAgent->addMovementAction(pActions, addAction);
-
-            break;
+        if ( pAgent->isAlive( ) && !pAgent->inVehicle( ) &&
+             pAgent->numWeapons( ) < fs_knl::WeaponHolder::kMaxHoldedWeapons )
+        {
+            if ( !receiver || pAgent->distanceToPosition( fs_knl::WorldPoint( pWeapon->position( ) ) ) <
+                                  receiver->distanceToPosition( fs_knl::WorldPoint( pWeapon->position( ) ) ) )
+            {
+                receiver = pAgent;
+            }
         }
+    }
+    if ( receiver )
+    {
+        receiver->addMovementAction( receiver->createActionPickup( pWeapon ), addAction );
     }
 }
 
@@ -246,6 +290,7 @@ void SquadSelection::pickupWeapon(fs_knl::WeaponInstance *pWeapon, bool addActio
  * \param pPed The ped to follow
  */
 void SquadSelection::followPed(fs_knl::PedInstance *pPed) {
+    auto sessionCommand = recordCommand( "follow", { pPed->id( ) } );
     for (SquadSelection::Iterator it = begin(); it != end(); ++it)
     {
         fs_knl::PedInstance *pAgent = *it;
@@ -255,7 +300,15 @@ void SquadSelection::followPed(fs_knl::PedInstance *pPed) {
     }
 }
 
-// Send the closest eligible agent to take the driver seat.
+/*!
+ * Selected agents enter or leave the given vehicle.
+ * - if he is in the vehicle, the vehicle stops and he gets out. It only works
+ *    with cars : Trains automatically drop their passengers.
+ * - else he gets in the given vehicle.
+ * \param pVehicle The vehicle
+ * \param addAction True to add the action at the end of the list of action,
+ * false to set as the only action.
+ */
 bool SquadSelection::hijackVehicle( fs_knl::GenericCar* car )
 {
     auto* mission = fs_knl::MissionManager::singletonPtr( ) ? g_missionCtrl.mission( ) : nullptr;
@@ -284,20 +337,13 @@ bool SquadSelection::hijackVehicle( fs_knl::GenericCar* car )
     {
         return false;
     }
+    auto sessionCommand = recordCommand( "hijack", { car->id( ) } );
     actor->addMovementAction( new fs_knl::HijackVehicleAction( car ), false );
     return true;
 }
 
-/*!
- * Selected agents enter or leave the given vehicle.
- * - if already aboard, leave the vehicle. Only the driver stops the car. It only works
- *    with cars : Trains automatically drop their passengers.
- * - else he gets in the given vehicle.
- * \param pVehicle The vehicle
- * \param addAction True to add the action at the end of the list of action,
- * false to set as the only action.
- */
 void SquadSelection::enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addAction) {
+    auto sessionCommand = recordCommand( "vehicle", { pVehicle->id( ), addAction } );
     for (SquadSelection::Iterator it = begin(); it != end(); ++it)
     {
         fs_knl::PedInstance *pAgent = *it;
@@ -324,9 +370,49 @@ void SquadSelection::enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addActi
     }
 }
 
-// Route selected drivers without cancelling orders on foot.
+/*!
+ * Tells every agents in the selection to go to the given point.
+ * Agents in a drivable vehicle will use vehicle and other will walk.
+ * \param mapPt The destination point
+ * \param addAction True to add the action at the end of the list of action,
+ * false to set as the only action.
+ */
+fs_knl::PedInstance* SquadSelection::minimapAgent( )
+{
+    if ( !pSquad_ || !size( ) )
+    {
+        return nullptr;
+    }
+    auto* active = leader( );
+    if ( active && active->isAlive( ) && isAgentSelected( leader_ ) &&
+         (size( ) == 1 || active->hasWeapon( fs_knl::Weapon::Scanner )) )
+    {
+        return active;
+    }
+    for ( auto it = begin( ); it != end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( ped && ped->isAlive( ) && ped->hasWeapon( fs_knl::Weapon::Scanner ) )
+        {
+            return ped;
+        }
+    }
+    for ( auto it = begin( ); it != end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( ped && ped->isAlive( ) )
+        {
+            return ped;
+        }
+    }
+    return nullptr;
+}
+
+// Issue a destination to the selected drivers.
 bool SquadSelection::moveVehiclesTo( const fs_knl::TilePoint& mapPt, bool addAction, bool preciseDestination )
 {
+    auto sessionCommand = recordCommand( "drive", { mapPt.tx, mapPt.ty, mapPt.tz, mapPt.ox, mapPt.oy,
+                                                    mapPt.oz, addAction, preciseDestination } );
     bool issued = false;
     for ( auto it = begin( ); it != end( ); ++it )
     {
@@ -347,47 +433,92 @@ bool SquadSelection::moveVehiclesTo( const fs_knl::TilePoint& mapPt, bool addAct
     return issued;
 }
 
-/*!
- * Tells every agents in the selection to go to the given point.
- * Agents in a drivable vehicle will use vehicle and other will walk.
- * \param mapPt The destination point
- * \param addAction True to add the action at the end of the list of action,
- * false to set as the only action.
- */
-void SquadSelection::moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission ) {
-    moveVehiclesTo( mapPt, addAction, minimapMission != nullptr );
+// Distribute the movement order among the selected agents.
+void SquadSelection::moveTo( fs_knl::TilePoint& mapPt, bool addAction, bool preciseDestination )
+{
+    auto sessionCommand = recordCommand( "move", { mapPt.tx, mapPt.ty, mapPt.tz, mapPt.ox, mapPt.oy, mapPt.oz,
+                                                   addAction, preciseDestination } );
+    moveVehiclesTo( mapPt, addAction, preciseDestination );
+    // Recognize a settled compact or already spread group around the clicked
+    // tile. Repeated clicks keep 2x spacing rather than multiplying it again.
     int centerX = 0;
     int centerY = 0;
-    const int count = static_cast<int>( size( ) );
-    for ( int slot = 0; minimapMission && slot < count; ++slot )
+    for ( size_t index = 0; index < size( ); ++index )
     {
         auto compact = mapPt;
-        pSquad_->getPositionInSquadFormation( slot, &compact );
+        pSquad_->getPositionInSquadFormation( index, &compact );
         centerX += compact.ox;
         centerY += compact.oy;
+    }
+    if ( size( ) )
+    {
+        centerX /= static_cast<int>( size( ) );
+        centerY /= static_cast<int>( size( ) );
+    }
+    const auto formationPosition = [&]( size_t index )
+    {
+        auto position = mapPt;
+        pSquad_->getPositionInSquadFormation( index, &position );
+        if ( preciseDestination )
+        {
+            fs_knl::WorldPoint target( mapPt );
+            target.x = std::max( 0, target.x + position.ox - centerX );
+            target.y = std::max( 0, target.y + position.oy - centerY );
+            target.convertToTilePoint( &position );
+        }
+        return position;
+    };
+    const auto formationCenter =
+        preciseDestination
+            ? fs_knl::WorldPoint( mapPt )
+            : fs_knl::WorldPoint( fs_knl::TilePoint( mapPt.tx, mapPt.ty, mapPt.tz, centerX, centerY ) );
+    bool spread = size( ) > 1 && !addAction;
+    size_t slot = 0;
+    for ( auto it = begin( ); it != end( ) && spread; ++it, ++slot )
+    {
+        auto* ped = *it;
+        auto compact = formationPosition( slot );
+        fs_knl::WorldPoint wide( compact );
+        wide.x += wide.x - formationCenter.x;
+        wide.y += wide.y - formationCenter.y;
+        spread = ped->isAlive( ) && !ped->inVehicle( ) && !ped->currentAction( ) && !ped->isUsingWeapon( ) &&
+                 !ped->hasDestination( ) && ped->speed( ) == 0 &&
+                 (ped->distanceToPosition( fs_knl::WorldPoint( compact ) ) <= 32 ||
+                   ped->distanceToPosition( wide ) <= 32);
     }
     size_t i=0;
     for (SquadSelection::Iterator it = begin(); it != end(); ++it, i++)
     {
         fs_knl::PedInstance *pAgent = *it;
         fs_knl::Vehicle *pVehicle = pAgent->inVehicle();
-        if (!pVehicle) {
+        if ( !pVehicle )
+        {
             fs_knl::TilePoint tmpPosT = mapPt;
 
             if (size() > 1) {
-                pSquad_->getPositionInSquadFormation(i, &tmpPosT);
-                if ( minimapMission )
-                {
-                    const int x = mapPt.tx * 256 + mapPt.ox + tmpPosT.ox - centerX / count;
-                    const int y = mapPt.ty * 256 + mapPt.oy + tmpPosT.oy - centerY / count;
-                    tmpPosT = fs_knl::TilePoint( x / 256, y / 256, mapPt.tz, x % 256, y % 256 );
-                    if ( x < 0 || y < 0 || tmpPosT.tx >= minimapMission->mmax_x_ ||
-                         tmpPosT.ty >= minimapMission->mmax_y_ || !minimapMission->getWalkableClosestByZ( tmpPosT ) )
-                        tmpPosT = mapPt;
-                }
+                tmpPosT = formationPosition( i );
             }
 
-            pAgent->addActionWalk( tmpPosT, addAction, count > 1 );
+            if ( spread )
+            {
+                fs_knl::WorldPoint wide( tmpPosT );
+                const int dx = wide.x - formationCenter.x;
+                const int dy = wide.y - formationCenter.y;
+                wide.x += dx;
+                wide.y += dy;
+                // Keep valid normalized coordinates at the map's top/left edge.
+                if ( wide.x >= 0 && wide.y >= 0 )
+                {
+                    wide.convertToTilePoint( &tmpPosT );
+                }
+                auto* walk = new fs_knl::WalkAction( tmpPosT, true );
+                walk->faceOnArrival( dx, dy );
+                pAgent->addMovementAction( walk, addAction );
+            }
+            else
+            {
+                pAgent->addActionWalk( tmpPosT, addAction, size( ) > 1 );
+            }
         }
     } // end of for
 }
@@ -398,9 +529,60 @@ void SquadSelection::moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::M
  * \param aimedLocW Where the agent must shoot
  */
 void SquadSelection::shootAt(const fs_knl::WorldPoint &aimedLocW) {
+    auto sessionCommand = recordCommand( "shoot", { aimedLocW.x, aimedLocW.y, aimedLocW.z } );
     for (SquadSelection::Iterator it = begin(); it != end(); ++it) {
         fs_knl::PedInstance *pAgent = *it;
         pAgent->addActionShootAt(aimedLocW);
+    }
+}
+
+// Raise the selected agents' IPA settings for panic mode.
+void SquadSelection::maximizeSelectedIPA( )
+{
+    for ( auto it = begin( ); it != end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( !ped || !ped->isAlive( ) )
+        {
+            continue;
+        }
+        ped->setIPAAmount( IPAStim::Adrenaline, 100 );
+        ped->setIPAAmount( IPAStim::Intelligence, 100 );
+        ped->setIPAAmount( IPAStim::Perception, 100 );
+    }
+}
+
+// Equip the selected agents for the panic gesture.
+void SquadSelection::preparePanicWeapons( )
+{
+    auto sessionCommand = recordCommand( "panic", { } );
+    maximizeSelectedIPA( );
+    for ( auto it = begin( ); it != end( ); ++it )
+    {
+        auto* ped = *it;
+        if ( !ped || !ped->isAlive( ) )
+        {
+            continue;
+        }
+        fs_knl::WeaponInstance* best = nullptr;
+        for ( size_t index = 0; index < ped->numWeapons( ); ++index )
+        {
+            auto* weapon = ped->weapon( index );
+            if ( !weapon->canShoot( ) || (weapon->usesAmmo( ) && weapon->ammoRemaining( ) <= 0) )
+            {
+                continue;
+            }
+            if ( !best || weapon->rank( ) > best->rank( ) ||
+                 (weapon->rank( ) == best->rank( ) && weapon->ammoRemaining( ) > best->ammoRemaining( )) )
+            {
+                best = weapon;
+            }
+        }
+        if ( best && best != ped->selectedWeapon( ) )
+        {
+            ped->stopUsingWeapon( );
+            ped->selectWeapon( best );
+        }
     }
 }
 

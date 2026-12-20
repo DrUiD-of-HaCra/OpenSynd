@@ -200,8 +200,10 @@ fs_eng::Menu * GameMenuFactory::createCustomMenu(const int menuId) {
 
     if (menuId == fs_game_menus::kMenuIdMain) {
         pMenu =  new MainMenu(pManager_);
-    } else if (menuId == fs_game_menus::kMenuIdSettings) {
-        pMenu = new SettingsMenu(pManager_);
+    }
+    else if ( menuId == fs_game_menus::kMenuIdSettings )
+    {
+        pMenu = new SettingsMenu( pManager_ );
     } else if (menuId == fs_game_menus::kMenuIdBrief) {
         pMenu =  new BriefMenu(pManager_);
     } else if (menuId == fs_game_menus::kMenuIdConf) {

@@ -25,15 +25,16 @@
 #ifndef GAMEPLAYMENU_H
 #define GAMEPLAYMENU_H
 
-#include <chrono>
-#include <vector>
 #include "fs-engine/menus/menumanager.h"
+#include "fs-engine/camera_pan.h"
+#include "fs-utils/environment.h"
 #include "fs-engine/camera_zoom.h"
 #include "fs-engine/events/event.h"
 #include "agentselectorrenderer.h"
 #include "maprenderer.h"
 #include "minimaprenderer.h"
 #include "squadselection.h"
+#include "panicgesture.h"
 
 
 /*!
@@ -44,6 +45,9 @@ public:
     GameplayMenu(fs_eng::MenuManager *m);
     //! Update the menu state
     bool handleTick(uint32_t elapsed) override;
+
+    // Handle wheel input at the supplied pointer position.
+    void mouseWheelEvent( Point2D point, int steps ) override;
     bool handleBeforeShow() override;
     void handleRender() override;
     void handleLeave() override;
@@ -61,7 +65,7 @@ protected:
     //! Handles the user's click on weapon selector
     void handleClickOnWeaponSelector(Point2D point, int button);
     //! sets IPA level for defined agent, selector
-    void setIPAFromAgent(size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage);
+    void setIPAFromAgent( size_t slot, IPAStim::IPAType ipa_type, uint8_t percentage );
     //! Handles the user's click on the map
     void handleClickOnMap(Point2D point, int button);
     //! Handles the user's click on the minimap
@@ -103,7 +107,9 @@ protected:
     void drawMissionHint();
     void drawWeaponSelectors();
     void drawPausePanel();
-    void drawVehicleOccupancy();
+
+    // Draw the inspected vehicle's occupants in seat order.
+    void drawVehicleOccupancy( );
     ///@}
     
     //! Scroll the map horizontally.
@@ -111,19 +117,6 @@ protected:
     //! Scroll the map vertically.
     bool scrollOnY();
     //void improveScroll(int &newScrollX, int &newScrollY);
-    fs_eng::CameraZoom cameraZoom_;
-    std::vector<uint8_t> inspectedVehicles_;
-    std::chrono::steady_clock::time_point vehicleInspectionRefresh_{};
-    bool aimCursorLatched_ = false;
-    bool quietPause_ = false;
-    bool selectionBoxPending_ = false;
-    bool selectionBoxActive_ = false;
-    bool selectionBoxAdd_ = false;
-    Point2D selectionBoxStart_{}, selectionBoxEnd_{};
-    void updateSelectionBox( Point2D point );
-    void selectAgentsInBox( );
-    void centerCameraOnSelection( );
-    void mouseWheelEvent( Point2D point, int steps ) override;
     void initWorldCoords();
     //! Selects/deselects an agent
     void selectAgent(size_t agentNo, bool addToGroup);
@@ -139,10 +132,52 @@ protected:
     //! Set pLocWToSet param with point on the map where player clicked to shoot
     bool getAimedAt(int x, int y, fs_knl::WorldPoint *pLocWToSet);
     void stopShootingEvent();
+
+    // Translate a mouse press into a mission command.
+    bool dispatchMouseDown( Point2D point, int button );
+
+    // Apply the panic gesture to the selected agents.
+    void enterPanicMode( Point2D point );
+
+    // Deliver a deferred click once the gesture window closes.
+    void dispatchPendingClick( );
+
+    // Update the rectangle used for drag selection.
+    void updateSelectionBox( Point2D point );
+
+    // Apply the drag rectangle to squad selection.
+    void selectAgentsInBox( );
     //! Centers the minimap on the selection leader
     void centerMinimapOnLeader();
+
+    // Center the camera on the selected squad members.
+    void centerCameraOnSelection( );
     //! Update the select all button state
     void updateSelectAll();
+
+    // Advance one simulation tick with the recorded timing.
+    void advanceSessionSimulation( uint32_t elapsed );
+
+    // Register the mission recording and playback console commands.
+    void registerSessionCommands( );
+
+    // Apply a pending recording or replay request.
+    bool processSessionRequest( );
+
+    // Advance playback and compare the resulting state hash.
+    void replaySessionTick( uint32_t elapsed );
+
+    // Dispatch a command from the recorded session.
+    void applySessionEvent( const fs_utl::SessionEvent& event );
+    std::filesystem::path pendingReplay_;
+    std::filesystem::path returnCampaign_;
+    std::vector<int64_t> returnConfiguration_;
+    bool stopReplayRequested_ = false;
+    bool replayStepRequested_ = false;
+    bool replayLoop_ = false;
+    double replayTimeBudget_ = 0;
+    double replaySpeed_ = 1;
+    uint64_t replayTicks_ = 0;
 
 protected:
     /*! Origin of the minimap on the screen.*/
@@ -176,6 +211,8 @@ protected:
     int scroll_x_;
     /*! Holds the amount of scroll on the Y axis.*/
     int scroll_y_;
+    fs_eng::CameraPan cameraPan_;
+    fs_eng::CameraZoom cameraZoom_;
     /*! Agent selection manager.*/
     SquadSelection selection_;
     /*! Object mouse cursor is above*/
@@ -192,6 +229,22 @@ protected:
     bool isButtonSelectAllPressed_;
     /*! Flag to store the fact that player is currently shooting.*/
     bool isPlayerShooting_;
+    bool aimCursorLatched_ = false;
+    int previewTime_ = 0;
+    int previewWeather_ = 0;
+    fs_utl::Weather regionalWeather_ = fs_utl::Weather::Original;
+    fs_utl::EnvironmentSettings beforePreview_;
+    bool showPausePanel_ = false;
+    std::vector<uint8_t> inspectedVehicles_;
+    std::chrono::steady_clock::time_point vehicleInspectionRefresh_{ };
+    PanicGesture panicGesture_;
+    Point2D pendingClickPoint_{ };
+    bool selectionBoxPending_ = false;
+    bool selectionBoxActive_ = false;
+    bool selectionBoxAdd_ = false;
+    Point2D selectionBoxStart_{ };
+    Point2D selectionBoxEnd_{ };
+    bool stopShootingAfterTick_ = false;
     /*! Flag to play the sound of police warning an agent.*/
     bool canPlayPoliceWarnSound_;
     /*! Delay between 2 police warnings.*/

@@ -30,15 +30,15 @@
 #include <string>
 #include <cstring>
 #include <cassert>
+#include <utility>
+#include <stdexcept>
 
 
 typedef signed char int8;
 typedef unsigned char uint8;
 
-#include <utility>
-#include <stdexcept>
-
 namespace fs_utl {
+
 // Check the range before converting to the narrower type.
 template <class To, class From> To checkedNarrow( From value )
 {
@@ -48,7 +48,6 @@ template <class To, class From> To checkedNarrow( From value )
     }
     return static_cast<To>( value );
 }
-
 
     //! This type is used for characters in Code Page 437
     typedef unsigned char cp437char_t;

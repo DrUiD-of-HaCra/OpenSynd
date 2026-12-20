@@ -305,7 +305,8 @@ bool MapObject::isBlocker(WorldPoint * pStartPt, WorldPoint * pEndPt,
         d_l[1] = 0.0;
         d_h[1] = 0.0;
     }
-    if (inc_xyz[2] != 0) {
+    if ( inc_xyz[2] != 0 )
+    {
         d_l[2] = ((double)(range_z_l - pStartPt->z)) / inc_xyz[2];
         d_h[2] = ((double)(range_z_h - pStartPt->z)) / inc_xyz[2];
     } else {
@@ -459,6 +460,40 @@ void MapObject::offzOnStairs(uint8_t twd) {
 ShootableMapObject::ShootableMapObject(uint16_t anId, Map *pMap, ObjectNature aNature):
     MapObject(anId, pMap, aNature), health_(0), start_health_(0)
 {}
+
+// Begin collecting diagnostics for this route search.
+ShootableMovableMapObject::PathDebugProbe::PathDebugProbe( ShootableMovableMapObject& object,
+                                                           const TilePoint& target )
+    : object_( object ), started_( std::chrono::steady_clock::now( ) )
+{
+    auto& info = object_.pathDebug_;
+    info.from = object.position( );
+    info.target = target;
+    ++info.requests;
+    info.result = PathDebug::Result::Searching;
+}
+
+// Finish collecting diagnostics as the route search leaves scope.
+ShootableMovableMapObject::PathDebugProbe::~PathDebugProbe( )
+{
+    auto& info = object_.pathDebug_;
+    if ( info.result == PathDebug::Result::Searching )
+    {
+        info.result = PathDebug::Result::Failed;
+    }
+    info.milliseconds =
+        std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now( ) - started_ ).count( );
+}
+
+// Record the outcome of the route search.
+bool ShootableMovableMapObject::PathDebugProbe::finish( bool success, bool direct )
+{
+    object_.pathDebug_.result = !success  ? PathDebug::Result::Failed
+                                : direct  ? PathDebug::Result::Direct
+                                : partial ? PathDebug::Result::Partial
+                                          : PathDebug::Result::Found;
+    return success;
+}
 
 ShootableMovableMapObject::ShootableMovableMapObject(uint16_t anId, Map *pMap, ObjectNature aNature, int maxSpeed):
         ShootableMapObject(anId, pMap, aNature) {

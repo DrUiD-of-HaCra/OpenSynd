@@ -401,7 +401,9 @@ void MapMenu::handleRender() {
 }
 
 
-bool MapMenu::handleMouseDown(Point2D point, int button) {
+// Handle the pointer press in this menu.
+bool MapMenu::handleMouseDown( Point2D point, [[maybe_unused]] int button )
+{
     // Checks among the missions which one has been clicked on
     for (int i = 0; i < 50; i++) {
         if (point.x > g_BlocksDisplay[i].pos.x && point.x < g_BlocksDisplay[i].pos.x + 64 &&
@@ -412,7 +414,7 @@ bool MapMenu::handleMouseDown(Point2D point, int button) {
                      // Do something only if the selected block is new
                      // ie the user did not click on the same mission
                      if (g_Session.getSelectedBlockId() != i) {
-                        g_Session.setSelectedBlockId(i);
+                         g_Session.setSelectedBlockId( fs_utl::checkedNarrow<uint8_t>( i ) );
 
                         handleBlockSelected();
                      }
@@ -457,7 +459,7 @@ bool MapMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
             }
             Block blk = g_Session.getBlock(index);
             if (blk.status != BLK_UNAVAIL) {
-                g_Session.setSelectedBlockId(index);
+                g_Session.setSelectedBlockId( fs_utl::checkedNarrow<uint8_t>( index ) );
                 consumed = true;
                 break;
             }
@@ -469,7 +471,7 @@ bool MapMenu::handleUnMappedKey(const fs_eng::FS_Key key) {
             int index = (start + i) % GameSession::NB_MISSION;
             Block blk = g_Session.getBlock(index);
             if (blk.status != BLK_UNAVAIL) {
-                g_Session.setSelectedBlockId(index);
+                g_Session.setSelectedBlockId( fs_utl::checkedNarrow<uint8_t>( index ) );
                 consumed = true;
                 break;
             }

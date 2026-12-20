@@ -93,6 +93,8 @@ class PedInstance : public ShootableMovableMapObject, public WeaponHolder,
 public:
     //! starting health for agents
     static const int kAgentMaxHealth;
+    static constexpr int kAgentBaseSpeed = 256;
+    static constexpr int kAgentSightRange = 7 * 256;
     //! Default time for a ped between two shoots
     static const int kDefaultShootReactionTime;
     //! Id of the group for the player's agents
@@ -120,7 +122,12 @@ public:
 
     //! Returns true if the agent is one of us.
     bool isOurAgent() { return is_our_; }
-    bool isPlayerTeam() const { return is_our_ || (isPersuaded() && owner_ && owner_->isOurAgent()); }
+
+    // Check whether the pedestrian belongs to the player's side.
+    bool isPlayerTeam( ) const
+    {
+        return is_our_ || (isPersuaded( ) && owner_ && owner_->isOurAgent( ));
+    }
     //! Return the type of Ped
     PedType type() { return type_; }
     //! Return the Adrenaline
@@ -143,7 +150,12 @@ public:
     void setPanicImmuned() { panicImmuned_ = true; }
     //! Return true if the ped is currently in panic
     bool isInPanic();
-    void setInPanic(bool active) { inPanic_ = active; }
+
+    // Set the pedestrian's panic state.
+    void setInPanic( bool active )
+    {
+        inPanic_ = active;
+    }
 
     //! MapObject::state_
     enum pedActionStateMasks {
@@ -186,8 +198,10 @@ public:
     void playWalkAndShootAnimation();
     void playPickupOrDropAnimation();
     void playHitAnimation();
-    void playGetUpAnimation();
     void playDyingAnimation();
+
+    // Play the fall sequence in reverse as the driver stands up.
+    void playGetUpAnimation( );
     void playDeadAnimation();
     void playVaporizeAnimation();
     void playDeadAgentAnimation();
@@ -262,10 +276,7 @@ public:
     void setCurrentActionWithSource(Action::ActionSource source);
 
     //! Adds action to walk to a given destination
-    void addActionWalk( const TilePoint &destPosT, bool appendAction, bool formation = false );
-
-    // Offset intermediate waypoints only on open, flat ground.
-    void applyFormationToPath( Mission* mission, const TilePoint& slot );
+    void addActionWalk( const TilePoint& destPosT, bool appendAction, bool formation = false );
 
     //! Adds action to follow a ped
     void addActionFollowPed(PedInstance *pPed);
@@ -281,9 +292,16 @@ public:
     //! Return true if ped can use a weapon
     bool canAddUseWeaponAction(WeaponInstance *pWeapon = NULL);
     //! Adds action to shoot somewhere
-    uint8_t addActionShootAt(const WorldPoint &aimedPt, bool autonomous = false);
-    bool isAutonomousFiring() const { return autonomousFire_; }
-    void cancelAutonomousFire();
+    uint8_t addActionShootAt( const WorldPoint& aimedPt, bool autonomous = false );
+
+    // Check whether the current attack was selected by the AI.
+    bool isAutonomousFiring( ) const
+    {
+        return autonomousFire_;
+    }
+
+    // Cancel an AI-initiated attack when an order takes priority.
+    void cancelAutonomousFire( );
     //! Adds action to use medikit
     void addActionUseMedikit(WeaponInstance *pMedikit);
     //! Adds action to use Energy Shield
@@ -300,14 +318,21 @@ public:
     //! See ShootableMovableMapObject::initMovementToDestination()
     bool initMovementToDestination(Mission *m, const TilePoint &destinationPt) override;
 
+    // Offset the route for this squad position.
+    void applyFormationToPath( Mission* mission, const TilePoint& slot );
+
+    // Apply the start delay for a group movement order.
+    void delayGroupWalk( );
+
     //! See ShootableMovableMapObject::doMove()
     bool doMove(uint32_t elapsed, Mission *pMission) override;
 
-    //! Move an impact recoil without changing walking speed or facing.
-    int moveForRecoil(Mission *mission, DirMoveType &movement, int direction, int distance);
     uint8_t moveToDir(Mission *m, uint32_t elapsed, DirMoveType &dir_move,
         int dir = -1, int t_posx = -1, int t_posy = -1, int *dist = NULL,
         bool set_dist = false);
+
+    //! Move an impact recoil without changing walking speed or facing.
+    int moveForRecoil( Mission* mission, DirMoveType& movement, int direction, int distance );
     ///@}
 
     //*************************************
@@ -333,18 +358,48 @@ public:
     void adjustAimedPtWithRangeAndAccuracy(Weapon *pWeaponClass, WorldPoint *pAimedLocW);
     //! Gets the time before a ped can shoot again
     int getTimeBetweenShoots(WeaponInstance *pWeapon);
-    double shotReadiness() const;
-    uint32_t shootAnimationDuration(WeaponInstance *weapon);
-    int getShootReactionTime() const;
-    double getShotSpreadMultiplier() const;
-    double shotSpreadAngle(Weapon* weapon) const;
-    int perceptionRange() const;
-    bool autonomousDefenseEnabled() const;
-    static bool experimentalIPAEnabled();
-    static bool experimentalChestEnabled();
-    int chestProtectionPercent() const;
-    uint32_t chestRegenerationPeriod() const;
-    bool isSelfDestructing() const { return selfDestructRequested_; }
+
+    // Return progress through the current firing cycle.
+    double shotReadiness( ) const;
+
+    // Return the duration of the firing animation.
+    uint32_t shootAnimationDuration( WeaponInstance* weapon );
+
+    // Calculate the delay before the pedestrian opens fire.
+    int getShootReactionTime( ) const;
+
+    // Calculate the equipment and IPA multiplier for weapon spread.
+    double getShotSpreadMultiplier( ) const;
+
+    // Calculate the effective spread for the equipped weapon.
+    double shotSpreadAngle( Weapon* weapon ) const;
+
+    // Return the pedestrian's current perception distance.
+    int perceptionRange( ) const;
+
+    //! Optional idle facing only; never issues an action or fires a weapon.
+    void updateObservation( uint32_t elapsed, Mission* mission );
+
+    // Check whether the agent can initiate a defensive attack.
+    bool autonomousDefenseEnabled( ) const;
+
+    // Check whether the experimental IPA rules apply to this agent.
+    static bool experimentalIPAEnabled( );
+
+    // Check whether the experimental chest rules apply to this agent.
+    static bool experimentalChestEnabled( );
+
+    // Return the damage absorption for the installed chest implant.
+    int chestProtectionPercent( ) const;
+
+    // Return the interval between chest regeneration ticks.
+    uint32_t chestRegenerationPeriod( ) const;
+
+    // Check whether self-destruction has started.
+    bool isSelfDestructing( ) const
+    {
+        return selfDestructRequested_;
+    }
 
     //! Return true if ped has activated his energy shield
     bool isEnergyShieldActivated() { return fs_utl::isBitsOnWithMask(desc_state_, pd_smShieldProtected); }
@@ -356,7 +411,7 @@ public:
      */
     ///@{
     //! Forces agent to kill himself
-    bool commitSuicide(Mission* mission);
+    bool commitSuicide( Mission* mission );
     //! Take the damage inflicted
     bool takeDamage(DamageToInflict &d);
     //! Method called when object is hit by a weapon shot.
@@ -370,7 +425,10 @@ public:
      */
     ///@{
     //! Return true if ped is persuaded
-    bool isPersuaded() const { return fs_utl::isBitsOnWithMask(desc_state_, pd_smControlled); }
+    bool isPersuaded( ) const
+    {
+        return fs_utl::isBitsOnWithMask( desc_state_, pd_smControlled );
+    }
     //! Returns true if this ped can persuade that ped
     bool canPersuade(PedInstance *pOtherPed, const int persuadotronRange);
     //! Return owner of persuaded
@@ -724,6 +782,10 @@ protected:
     Vehicle *in_vehicle_;
     //! This flag tells if this is our agent, assuming it's an agent.
     bool is_our_;
+    double movementCredit_ = 0;
+    double smoothMovementSpeed_ = 0;
+    uint32_t movementDelayMs_ = 0;
+    uint32_t movementOrderSerial_ = 0;
     //! controller of ped - for persuaded
     PedInstance *owner_;
     //! Points obtained by agents for persuading peds

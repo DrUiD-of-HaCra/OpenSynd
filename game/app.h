@@ -41,6 +41,18 @@ public:
 
     int getStartingMission() const { return startMission_; }
 
+    // Check whether the application should start the test level.
+    bool testLevel( ) const
+    {
+        return testLevel_ || testLevelLoad_;
+    }
+
+    // Check whether startup should load the saved test scenario.
+    bool testLevelLoad( ) const
+    {
+        return testLevelLoad_;
+    }
+
     std::string getCheatCodes() const { return cheatCodes_; }
     //! Returns true if user has set cheatcodes
     bool hasCheatCodes() { return cheatCodes_.length() != 0; }
@@ -56,6 +68,8 @@ private:
      * as defined in briefmenu.cpp and not the mission number itself.
      */
     int startMission_;
+    bool testLevel_ = false;
+    bool testLevelLoad_ = false;
 
     /*!
      * This parameter is used to specify cheat codes on command line (option -c).
@@ -88,6 +102,12 @@ protected:
     void doDestroy() override;
     //! Define the menuid that will be displayed at the application's start
     int getStartMenuId() override;
+
+    // Check whether the intro assets are needed at startup.
+    bool isLoadIntroResources( ) override
+    {
+        return !cliParam_.testLevel( ) && fs_eng::BaseApp::isLoadIntroResources( );
+    }
 
     fs_eng::CliParam & getCliParam() override {
         return cliParam_;

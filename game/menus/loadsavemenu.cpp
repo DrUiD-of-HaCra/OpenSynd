@@ -65,15 +65,20 @@ LoadSaveMenu::LoadSaveMenu(fs_eng::MenuManager * m):
 
     // by default no line is edited
     editNameId_ = -1;
-    for (int i=0; i<3; ++i) {
-        const auto autosaveLabel = "AUTO " + std::to_string(i+1);
-        autosaveButIds_[i] = addOption(165+i*125, 70, 120, 22, autosaveLabel.c_str(), FontManager::SIZE_2);
+    for ( int i = 0; i < 3; ++i )
+    {
+        const auto autosaveLabel = "AUTO " + std::to_string( i + 1 );
+        autosaveButIds_[i] =
+            addOption( 165 + i * 125, 70, 120, 22, autosaveLabel.c_str( ), FontManager::SIZE_2 );
     }
 }
 
 bool LoadSaveMenu::handleBeforeShow()
 {
-    for (int i=0; i<3; ++i) getOption(autosaveButIds_[i])->setWidgetEnabled(g_gameCtrl.hasAutosave(i));
+    for ( int i = 0; i < 3; ++i )
+    {
+        getOption( autosaveButIds_[i] )->setWidgetEnabled( g_gameCtrl.hasAutosave( i ) );
+    }
     // List of savefile names.
     std::vector<std::string> files;
 
@@ -99,10 +104,13 @@ void LoadSaveMenu::handleLeave() {
 }
 
 void LoadSaveMenu::handleAction(const ActionDesc &action) {
-    for (int i=0; i<3; ++i) {
-        if (action.id == autosaveButIds_[i] && g_gameCtrl.loadAutosave(i)) {
+    for ( int i = 0; i < 3; ++i )
+    {
+        if ( action.id == autosaveButIds_[i] && g_gameCtrl.loadAutosave( i ) )
+        {
             editNameId_ = -1;
-            menu_manager_->gotoMenu(g_gameCtrl.resumesMission() ? fs_game_menus::kMenuIdSelect : fs_game_menus::kMenuIdMap);
+            menu_manager_->gotoMenu( g_gameCtrl.resumesMission( ) ? fs_game_menus::kMenuIdSelect
+                                                                  : fs_game_menus::kMenuIdMap );
             return;
         }
     }
@@ -110,7 +118,8 @@ void LoadSaveMenu::handleAction(const ActionDesc &action) {
         if (editNameId_ != -1) {
             if (g_gameCtrl.loadGameFromFile(editNameId_)) {
                 editNameId_ = -1;
-                menu_manager_->gotoMenu(g_gameCtrl.resumesMission() ? fs_game_menus::kMenuIdSelect : fs_game_menus::kMenuIdMap);
+                menu_manager_->gotoMenu( g_gameCtrl.resumesMission( ) ? fs_game_menus::kMenuIdSelect
+                                                                      : fs_game_menus::kMenuIdMap );
             }
         }
     } else if (action.id == saveButId_) {
@@ -123,10 +132,12 @@ void LoadSaveMenu::handleAction(const ActionDesc &action) {
     }
 }
 
-bool LoadSaveMenu::handleMouseDown(Point2D point, [[maybe_unused]] int button) {
+// Handle the pointer press in this menu.
+bool LoadSaveMenu::handleMouseDown( Point2D point, [[maybe_unused]] int button )
+{
     for (int i=0; i<10; i++) {
         if (pTextFields_[i]->isMouseOver(point)) {
-            editNameId_ = static_cast<short>(i);
+            editNameId_ = static_cast<short>( i );
             break;
         }
     }

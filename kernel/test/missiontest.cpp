@@ -188,3 +188,39 @@ TEST_CASE( "Mission", "[kernel][mission]" ) {
         }
     }
 }
+TEST_CASE( "World diagnostics count live categories and retained objects", "[kernel][world-debug]" )
+{
+    LevelData::MapInfos infos{ };
+    fs_knl::Mission mission( infos, nullptr );
+    mission.setDebugSource( 7, 3 );
+    for ( int i = 0; i < 3; ++i )
+    {
+        auto* ped = new fs_knl::PedInstance( static_cast<uint16_t>( i ), nullptr,
+                                             i == 0 ? fs_knl::PedInstance::kPedTypeAgent
+                                                    : fs_knl::PedInstance::kPedTypeCivilian,
+                                             i == 0, 128 );
+        ped->setStartHealth( i == 2 ? 0 : 10, true );
+        mission.addPed( ped );
+    }
+    auto* car = new fs_knl::GenericCar( 1, fs_knl::Vehicle::kVehicleTypeRegularCar, nullptr, 100 );
+    car->setStartHealth( 10, true );
+    mission.addVehicle( car );
+    {
+        fs_knl::ShootableMovableMapObject::PathDebugProbe query( *car, fs_knl::TilePoint( 1, 2, 0 ) );
+        query.finish( false );
+    }
+    const auto world = mission.debugWorldSnapshot( );
+    REQUIRE( world.missionId == 7 );
+    REQUIRE( world.paletteId == 3 );
+    REQUIRE( world.total == 3 );
+    REQUIRE( world.alive == 2 );
+    REQUIRE( world.dead == 1 );
+    REQUIRE( world.types[0] == 1 );
+    REQUIRE( world.types[1] == 1 );
+    REQUIRE( world.ours == 1 );
+    REQUIRE( world.vehicles == 1 );
+    REQUIRE( world.deadVehicles == 0 );
+    REQUIRE( world.routeRequests == 1 );
+    REQUIRE( world.failed == 1 );
+    REQUIRE_FALSE( world.available ); // No map attached to this synthetic mission.
+}

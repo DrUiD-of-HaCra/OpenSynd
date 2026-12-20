@@ -33,10 +33,13 @@ AnimationPlayer::AnimationPlayer() : spentTime_(0) {
 
 AnimationPlayer::~AnimationPlayer() {}
 
-uint32_t AnimationPlayer::duration(uint16_t animationId) const {
-    const auto& animation=animations_.at(animationId);
-    return animation.maxPlayTime ? animation.maxPlayTime :
-        (g_AnimMgr.lastFrame(animation.framesAnimation)+1)*(1000/animation.framePerSec);
+// Return the playback duration for the specified animation.
+uint32_t AnimationPlayer::duration( uint16_t animationId ) const
+{
+    const auto& animation = animations_.at( animationId );
+    return animation.maxPlayTime
+               ? animation.maxPlayTime
+               : (g_AnimMgr.lastFrame( animation.framesAnimation ) + 1) * (1000/animation.framePerSec);
 }
 
 /*!
@@ -182,7 +185,7 @@ void AnimationPlayer::reset() {
  * @param animOffset An offset to apply to current animationId to get animation to draw
  */
 void AnimationPlayer::draw(const Point2D &screenPos, uint16_t animOffset) {
-    g_AnimMgr.drawFrame(currentAnimation_.framesAnimation + animOffset,
-        reverse_ ? lastFrame_ - frame_ : frame_, screenPos);
+    g_AnimMgr.drawFrame( currentAnimation_.framesAnimation + animOffset,
+                         reverse_ ? lastFrame_ - frame_ : frame_, screenPos );
 }
 }

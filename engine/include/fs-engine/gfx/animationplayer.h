@@ -81,8 +81,14 @@ public:
                         uint32_t maxPlayTime = 0 );
     //! Plays a given animation
     bool play(uint16_t mapObjectAnimationId, uint8_t startFrame = 0, uint32_t newMaxPlayTime = 0);
-    bool playReverse(uint16_t animationId) {
-        if (!play(animationId)) return false;
+
+    // Play the animation from its final frame toward its first.
+    bool playReverse( uint16_t animationId )
+    {
+        if ( !play( animationId ) )
+        {
+            return false;
+        }
         reverse_ = true;
         return true;
     }
@@ -95,11 +101,13 @@ public:
      * @return true if it's the same
      */
     bool isCurrentAnimation(const uint16_t mapObjectAnimationId) {
-        return mapObjectAnimationId == currentAnimationId_;
+        return currentAnimation_.framePerSec != 0 && mapObjectAnimationId == currentAnimationId_;
     }
 
     uint16_t currentAnimationId() { return currentAnimationId_; }
-    uint32_t duration(uint16_t animationId) const;
+
+    // Return the playback duration for the specified animation.
+    uint32_t duration( uint16_t animationId ) const;
 
     // Draw the current animation at given position
     void draw(const Point2D &screenPos, uint16_t animOffset);

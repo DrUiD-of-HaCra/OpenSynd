@@ -70,7 +70,12 @@ public:
     //! Return true if vehicle is a car
     bool isCar() { return type_ != kVehicleTypeTrainHead && type_ != kVehicleTypeTrainBody; }
     static constexpr size_t kCarCapacity = 4;
-    bool hasFreeSeat() const { return passengers_.size() < kCarCapacity; }
+
+    // Check whether the vehicle can take another passenger.
+    bool hasFreeSeat( ) const
+    {
+        return passengers_.size( ) < kCarCapacity;
+    }
 
     //! Adds the given ped to the list of passengers
     virtual void addPassenger(PedInstance *p);
@@ -90,9 +95,18 @@ public:
     }
     //! Returns true if the vehicle contains one of our agent
     bool containsOurAgents();
-    const std::list<PedInstance *> &passengers() const { return passengers_; }
-    static int occupancyInspectionRange(PedInstance *observer);
-    bool canInspectOccupants(Mission *mission, PedInstance *observer);
+
+    // Return the current occupants of the vehicle.
+    const std::list<PedInstance*>& passengers( ) const
+    {
+        return passengers_;
+    }
+
+    //! Local visual inspection only, independent of shooting and AI detection.
+    static int occupancyInspectionRange( PedInstance* observer );
+
+    // Check the observer's range and line of sight to the vehicle.
+    bool canInspectOccupants( Mission* mission, PedInstance* observer );
     //! Returns true if the vehicle contains peds considered hostile by the given ped
     bool containsHostilesForPed(PedInstance *p, unsigned int hostile_desc_alt);
 
@@ -131,8 +145,12 @@ public:
 
     //! See ShootableMovableMapObject::initMovementToDestination()
     bool initMovementToDestination(Mission *m, const TilePoint &destinationPt) override;
+
     //! Actual reachable road endpoint chosen for the last drive order.
-    const TilePoint &driveDestination() const { return driveDestination_; }
+    const TilePoint& driveDestination( ) const
+    {
+        return driveDestination_;
+    }
 
     //! @copydoc ShootableMovableMapObject::doMove()
     bool doMove(uint32_t elapsed, Mission *m) override;
@@ -145,12 +163,30 @@ public:
     PedInstance *getDriver(void) {
         return pDriver_;
     }
-    bool scriptedDrive(Mission *mission);
-    Vehicle *trafficBlocker() const { return trafficBlocker_; }
-    uint32_t trafficWaitMs() const { return trafficWaitMs_; }
-    void leaveForTraffic(PedInstance *ped, MovementAction *action);
-    bool canBeHijacked(Mission *mission);
-    void releaseTrafficDriver();
+
+    // Check whether the current driving order comes from a script.
+    bool scriptedDrive( Mission* mission );
+
+    // Return the object that currently blocks the vehicle's route.
+    Vehicle* trafficBlocker( ) const
+    {
+        return trafficBlocker_;
+    }
+
+    // Return the time spent waiting for traffic.
+    uint32_t trafficWaitMs( ) const
+    {
+        return trafficWaitMs_;
+    }
+
+    // Let the driver leave to deal with a road blockage.
+    void leaveForTraffic( PedInstance* ped, MovementAction* action );
+
+    // Release the driver reserved for clearing a road blockage.
+    void releaseTrafficDriver( );
+
+    // Check whether this vehicle and its occupants allow a takeover.
+    bool canBeHijacked( Mission* mission );
     //! Set this ped as the new driver
     void setDriver(PedInstance *pPed, bool forceDriver = true);
 
@@ -174,18 +210,27 @@ protected:
     PedInstance *pDriver_;
 
 private:
-    double driveSpeedLimit();
-    bool advanceDrive(double distance, Mission *mission = nullptr);
-    double trafficClearance(Mission *mission);
-    void hitPedestrians(Mission *mission, const WorldPoint &from);
-    Vehicle *trafficBlocker_ = nullptr;
+
+    // Determine the speed allowed by the upcoming route.
+    double driveSpeedLimit( );
+
+    // Advance the car along its planned lane.
+    bool advanceDrive( double distance, Mission* mission = nullptr );
+
+    // Check the route ahead for traffic restrictions.
+    double trafficClearance( Mission* mission );
+
+    // Apply vehicle contacts to pedestrians in the car's path.
+    void hitPedestrians( Mission* mission, const WorldPoint& from );
+    Vehicle* trafficBlocker_ = nullptr;
     uint32_t trafficWaitMs_ = 0;
-    PedInstance *trafficDriver_ = nullptr;
-    MovementAction *trafficAction_ = nullptr;
+    PedInstance* trafficDriver_ = nullptr;
+    MovementAction* trafficAction_ = nullptr;
     std::map<uint16_t, uint32_t> collisionCooldown_;
     TilePoint driveDestination_;
     double driveSpeed_ = 0;
-    double driveRemainderX_ = 0, driveRemainderY_ = 0;
+    double driveRemainderX_ = 0;
+    double driveRemainderY_ = 0;
     uint32_t driveTimeRemainder_ = 0;
 };
 

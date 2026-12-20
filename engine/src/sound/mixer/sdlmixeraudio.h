@@ -22,6 +22,7 @@
 #define FS_SDLMIXER_AUDIO_H
 
 #include "fs-engine/sound/audio.h"
+#include <atomic>
 
 namespace fs_eng {
 
@@ -41,6 +42,12 @@ public:
     bool isInitialized() override { return initialized_; }
     //! Terminates the audio system
     bool quit() override;
+
+    // Apply the focus state to audio output.
+    void setWindowFocus( bool focused ) override
+    {
+        windowFocused_.store( focused );
+    }
 
     //! Returns the maximum volume possible
     int getMaxVolume() override;
@@ -77,6 +84,7 @@ private:
 private:
     /*! True if the audio system has been initialized with success.*/
     bool initialized_;
+    std::atomic<bool> windowFocused_{ true };
 
 };
 

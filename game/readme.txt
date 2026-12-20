@@ -1,4 +1,4 @@
-OpenSynd V0.9.5
+OpenSynd V0.9.6
 ==============
 
 ABOUT
@@ -30,8 +30,73 @@ greatest games of all time.
 CURRENT STAGE
 -------------
 
-OpenSynd 0.9.5 is the Stage 7 Windows x64 pre-release. I started
+OpenSynd 0.9.6 is the local Stage 8 Windows x64 test build. I started
 work on OpenSynd in September and am sharing it in stages.
+
+Stage 8 testing and replays
+
+- Record a campaign mission from its first simulation tick, even if you
+  only decide to save it after something unusual happens.
+- Replay the orders with the original timing. Move the camera, zoom,
+  pause, step forward or loop a scene to inspect it from another angle.
+- Inspect agents, traffic routes, lighting and frame times in the console.
+  The Windows package includes light_capture.exe for inspecting a captured frame.
+- Use Shift + F1–F8 for all eight inventory slots. The four direct
+  shortcuts from Stage 7 still work.
+- Window animation timing uses a separate random stream. It no longer
+  changes the sequence of random decisions in combat or street traffic.
+  Start a fresh recording with this build. Older recordings lack window
+  timing information and may stop with a mismatch.
+- P126 is resolved in the tests. A calm gangster keeps a collected gun
+  holstered, draws it when threatened and puts it away two seconds after
+  the threat disappears. A gunshot can trigger an armed response.
+  This matches the existing behaviour in 0.9.5.
+
+Recording a bug
+
+1. Start a campaign mission. Press the key below Esc (grave accent on a US
+   keyboard), type debug.record and press Enter. Close the console to play.
+2. Run debug.record stop to finish. Use debug.record status to check the
+   folder. In the portable Windows build it is user/console/sessions/session-N/.
+3. Zip just that session folder. It includes your starting campaign save.
+   Check it before sharing. Leave out original game files and your full profile.
+4. Include the build, mission, game data edition, what you expected, what
+   happened and when. Add a screenshot for display issues. If a replay
+   stops with DESYNC, include the complete message and tick number.
+
+Watching a recording
+
+- From a campaign mission, enter debug.replay session-1 with the actual
+  folder name, or debug.replay "C:/Games/Reports/session-1". Close the console.
+- Use Space or P to pause. Run debug.replay step and close the console
+  to advance one tick. Use debug.replay.speed 4 for 4× playback (0.1–16).
+- debug.replay status shows progress. debug.replay again restarts.
+  debug.replay loop toggles repetition after successful playback.
+- Esc or debug.replay stop exits playback. You return to the preparation
+  state from before the live mission. Its interrupted progress is lost.
+  Replay results do not advance the campaign.
+- Use the same build and game data. Each tick is checked. An older Iraq
+  recording diverges at tick 1831 on the old simulation (P122). Later
+  changes to driving can invalidate it even earlier. Cheats invalidate a
+  recording. Test levels and campaign menus are outside the recorder.
+
+Inspecting the scene
+
+- Run help for the console command list. Try debug.id on,
+  debug.agent slot:1 or debug.pathfinding vehicle:13 using an ID from
+  the scene. Turn a view off with off in place of its argument.
+- Toggle stat game, stat world, stat lights or stat weather.
+  Run render.profile 300 for a 300-frame CSV.
+- Run debug.capture and close the console to capture the next lit frame.
+  In the portable build, inspect it with
+  light_capture.exe user/console/captures/capture-1 using the reported number.
+  A replay covers simulation. A capture preserves the lighting of one frame.
+- Set slomo 0.5 for half-speed live simulation or slomo 1 for normal
+  speed. Use video.max_fps 60 to change the frame limit for this session.
+- For a separate test scene, start opensynd.exe --ini . --user user --test-level
+  from the extracted folder. Try test.ai on, test.move ID X Y or
+  test.shoot shooterID targetID with visible IDs. Use test.reset to
+  restart the scene and test.save or test.load for a test layout.
 
 Stage 7 living city
 
@@ -60,12 +125,6 @@ Optional settings in user/user.conf take effect after restarting the game.
 The switches civilian_stress, criminal_survival, corpse_reactions and
 agent_loot default to true. Set npc_flee_speed to a percentage from 100
 to 500. The default is 250.
-
-Known issue P126
-
-- A calm gangster picks up a weapon but leaves it holstered. One test
-  expects the gangster to equip it immediately and fails.
-- We plan to resolve this in Stage 8.
 
 Stage 7 footage at https://druid-of-hacra.github.io/devlog/whos-driving/
 
@@ -153,7 +212,7 @@ Stage 3 changes included in this build:
 These saves preserve campaign checkpoints, not the state of a running mission.
 Support for original Syndicate data from GOG Syndicate Plus was already
 established in stage 2 (startup and audio checked); it is not a new stage 3 feature.
-Further gameplay and visual changes will follow in later imports.
+
 
 CONTROLS
 --------
@@ -174,12 +233,14 @@ Squad and orders
 - 0 or the group button: Switch between all available agents and the leader alone.
 - Left-click on the map: Move to the point, follow a person, pick up a weapon or use a vehicle, depending on the target. Hold Ctrl to queue a move, pickup or vehicle order.
 - Left-click a car: Board or leave it. Only the driver can give driving orders on the map or minimap.
-- Right-click an occupied car: Holster the leader?s weapon first to order a takeover. With a firearm drawn, right-click still fires.
+- Right-click an occupied car: Holster the leader’s weapon first to order a takeover. With a firearm drawn, right-click still fires.
 - Left-click on the minimap: Move to the clicked position within a tile. The squad forms around the destination. Agents can also reposition within their current tile. On open ground they keep separate paths through a tile. At doors and stairs they follow the available route.
 - Hold / release the right mouse button on the map: Fire with the selected agents / cease fire.
-- Left-click an inventory slot or press F5–F8: Select or holster equipment. F5–F8 access slots 1–4. Click the icons for slots 5–8. Ctrl also applies a selected medikit or shield to equipped squadmates.
+- Left-click an inventory slot or press F5–F8: Select or holster equipment. F5–F8 access slots 1–4. Shift + F1–F8 covers slots 1–8. Ctrl also applies a selected medikit or shield to equipped squadmates.
 - Right-click an inventory slot: Drop the leader’s item. Hold Ctrl to queue the action.
 - Click or drag an IPA bar: Adjust the agent’s stimulant level. Clicking or dragging a selected agent’s bar applies the level to the selection.
+- Press both mouse buttons together for panic fire at the pointer.
+- In a mission F1 toggles sound effects and F2 toggles music.
 - Ctrl + D: Self-destruct the active leader with Chest V2 or V3.
 
 Menus and audio
@@ -225,9 +286,8 @@ and the source headers.
 DOWNLOAD AND RUN ON WINDOWS
 ---------------------------
 
-- Download OpenSynd-0.9.5-Windows-x64.zip from the
-  0.9.5 release: https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.5.
-- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.5.
+- Use the supplied Stage 8 Windows x64 review ZIP for this build.
+- Extract the whole ZIP to a writable folder, for example C:\Games\OpenSynd-0.9.6.
 - Requires Windows 10/11 x64 and the latest
   Microsoft Visual C++ x64 Redistributable: https://aka.ms/vc14/vc_redist.x64.exe.
 - Edit freesynd.ini in the extracted folder. Set data_dir to the full path of

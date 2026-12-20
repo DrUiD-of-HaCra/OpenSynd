@@ -40,10 +40,14 @@ class PortableFile {
 public:
     PortableFile();
     void open_to_read(const char *path);
-    void open_to_read_bytes(std::string bytes);
+
+    // Read binary input from the supplied in-memory contents.
+    void open_to_read_bytes( std::string bytes );
     void open_to_write(const char *path);
     void open_to_overwrite(const char *path);
-    bool closeAfterWrite();
+
+    // Close the output file and report write failures.
+    bool closeAfterWrite( );
 
     operator bool() const;
     bool operator !() const;

@@ -36,27 +36,35 @@ MainMenu::MainMenu(fs_eng::MenuManager * m):fs_eng::Menu(m, fs_game_menus::kMenu
 {
     isCachable_ = false;
     cursorOnShow_ = kMenuCursor;
-    addStatic(0, 40, fs_eng::kScreenWidth, "OPENSYND", FontManager::SIZE_4, false);
+    addStatic( 0, 40, fs_eng::kScreenWidth, "OPENSYND", FontManager::SIZE_4, false );
 
-    int id = newGameButId_ = addOption(201, 130, 300, 25, "NEW GAME", FontManager::SIZE_3, kMenuIdNoMenu, true, false);
+    int id = newGameButId_ =
+        addOption( 201, 130, 300, 25, "NEW GAME", FontManager::SIZE_3, kMenuIdNoMenu, true, false );
     registerHotKey(fs_eng::kKeyCode_F1, id);
-    id = continueButId_ = addOption(201, 164, 300, 25, "CONTINUE GAME", FontManager::SIZE_3, kMenuIdNoMenu, true, false);
-    getOption(id)->setWidgetEnabled(g_gameCtrl.hasContinue());
+    id = continueButId_ =
+        addOption( 201, 164, 300, 25, "CONTINUE GAME", FontManager::SIZE_3, kMenuIdNoMenu, true, false );
+    getOption( id )->setWidgetEnabled( g_gameCtrl.hasContinue( ) );
     registerHotKey(fs_eng::kKeyCode_F2, id);
     id = addOption(201, 198, 300, 25, "#MAIN_LOAD_SAVE", FontManager::SIZE_3, fs_game_menus::kMenuIdLdSave, true, false);
     registerHotKey(fs_eng::kKeyCode_F3, id);
-    id = addOption(201, 232, 300, 25, "SETTINGS", FontManager::SIZE_3, fs_game_menus::kMenuIdSettings, true, false);
-    registerHotKey(fs_eng::kKeyCode_F4, id);
+    id = addOption( 201, 232, 300, 25, "SETTINGS", FontManager::SIZE_3, fs_game_menus::kMenuIdSettings, true,
+                    false );
+    registerHotKey( fs_eng::kKeyCode_F4, id );
     quitButId_ = addOption(201, 266, 300, 25, "#MAIN_QUIT", FontManager::SIZE_3, kMenuIdNoMenu, true, false);
     registerHotKey(fs_eng::kKeyCode_F5, quitButId_);
 }
 
 void MainMenu::handleAction(const ActionDesc &action)
 {
-    if (action.id == newGameButId_ && g_gameCtrl.reset())
-        menu_manager_->gotoMenu(fs_game_menus::kMenuIdConf);
-    if (action.id == continueButId_ && g_gameCtrl.continueGame())
-        menu_manager_->gotoMenu(g_gameCtrl.resumesMission() ? fs_game_menus::kMenuIdSelect : fs_game_menus::kMenuIdMap);
+    if ( action.id == newGameButId_ && g_gameCtrl.reset( ) )
+    {
+        menu_manager_->gotoMenu( fs_game_menus::kMenuIdConf );
+    }
+    if ( action.id == continueButId_ && g_gameCtrl.continueGame( ) )
+    {
+        menu_manager_->gotoMenu( g_gameCtrl.resumesMission( ) ? fs_game_menus::kMenuIdSelect
+                                                              : fs_game_menus::kMenuIdMap );
+    }
     if (action.id == quitButId_)
         menu_manager_->gotoMenu(Menu::kMenuIdLogout);
 }

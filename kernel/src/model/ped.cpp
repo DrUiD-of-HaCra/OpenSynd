@@ -1,4 +1,4 @@
-#include "fs-engine/gfx/emissive.h"
+#include "fs-utils/misc/simulationrandom.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -24,6 +24,7 @@
  * 
  */
 
+#include "fs-utils/debug/debug.h"
 #include "fs-utils/common.h"
 #include "fs-utils/log/log.h"
 #include "fs-engine/gfx/animationmanager.h"
@@ -47,7 +48,7 @@ namespace fs_knl {
 const int PedInstance::kAgentMaxHealth = 16;
 const int PedInstance::kDefaultShootReactionTime = 200;
 const uint32_t PedInstance::kPlayerGroupId = 1;
-const int PedInstance::kAgentMaxSpeedWithOverweight = 64;
+const int PedInstance::kAgentMaxSpeedWithOverweight = ModOwner::kOverweightSpeed;
 
 PedInstance::PedInstance(uint16_t anId, Map *pMap, PedType pedType, bool isOur, int maxSpeed) :
     ShootableMovableMapObject(anId, pMap, MapObject::kNaturePed, maxSpeed),
@@ -97,7 +98,7 @@ bool PedInstance::isImmunedToPanic() {
 }
 
 bool PedInstance::isInPanic() {
-    return inPanic_ && !isImmunedToPanic();
+    return inPanic_ && !isImmunedToPanic( );
 }
 
 bool PedInstance::switchActionStateTo(uint32_t as) {
@@ -224,10 +225,13 @@ void PedInstance::synchDrawnAnimWithActionState(void) {
     if ((state_ & pa_smUnavailable) != 0) {
     } else if ((state_ & (pa_smWalking | pa_smFollowing)) != 0) {
         if ((state_ & pa_smFiring) != 0) {
-            if (isMoving()) {
-                playWalkAndShootAnimation();
-            } else {
-                playStandAndShootAnimation();
+            if ( isMoving( ) )
+            {
+                playWalkAndShootAnimation( );
+            }
+            else
+            {
+                playStandAndShootAnimation( );
             }
         } else {
             playStandOrWalkAnimation();
@@ -472,18 +476,82 @@ void PedInstance::setAnimations(uint16_t baseSpriteAnimationId) {
     */
 }
 
+// Turn an idle agent toward a visible subject.
+void PedInstance::updateObservation( uint32_t elapsed, Mission* mission )
+{
+    if ( !elapsed || !mission || !g_Ctx.agentObservation( ) || !isOurAgent( ) || !isAlive( ) ||
+         inVehicle( ) || currentAction_ || isUsingWeapon( ) || hasDestination( ) || speed( ) != 0 ||
+         !isState( pa_smStanding ) )
+    {
+        return;
+    }
+    PedInstance* target = nullptr;
+    int bestPriority = 4;
+    double nearest = perceptionRange( );
+    for ( size_t i = 0; i < mission->numPeds( ); ++i )
+    {
+        auto* candidate = mission->ped( i );
+        if ( candidate == this || !candidate->isAlive( ) || candidate->isPlayerTeam( ) ||
+             candidate->inVehicle( ) )
+        {
+            continue;
+        }
+        auto* gun = candidate->selectedWeapon( );
+        const int priority = mission->isActiveObjectiveTarget( candidate ) ? 0
+                             : candidate->type( ) == kPedTypeAgent         ? 1
+                             : candidate->type( ) == kPedTypePolice        ? 2
+                             : (gun && gun->canShoot( ))                 ? 3
+                                                                           : 4;
+        if ( priority == 4 || priority > bestPriority )
+        {
+            continue;
+        }
+        WorldPoint endpoint( candidate->position( ) );
+        const double distance = distanceToPosition( endpoint );
+        if ( distance <= 0 || distance > perceptionRange( ) ||
+             (priority == bestPriority && distance >= nearest) )
+        {
+            continue;
+        }
+        WorldPoint origin( position( ) );
+        if ( mission->checkBlockedByTile( origin, &endpoint, false, perceptionRange( ) ) != 1 )
+        {
+            continue;
+        }
+        double blockerDistance = distance;
+        auto* blocker = mission->checkBlockedByObject( &origin, &endpoint, &blockerDistance, this );
+        if ( blocker && blocker != candidate )
+        {
+            continue;
+        }
+        bestPriority = priority;
+        nearest = distance;
+        target = candidate;
+    }
+    if ( target )
+    {
+        setDirectionTowardObject( *target );
+    }
+}
+
 void PedInstance::doUpdateState(uint32_t elapsed) {
     Mission *mission = g_missionCtrl.mission();
     // Execute current behaviour
     behaviour_.execute(elapsed, mission);
 
     // Execute any active action
+    fs_utl::DebugScope actions( fs_utl::Metric::Actions );
     executeAction(elapsed, mission);
+    updateObservation( elapsed, mission );
 
     // cannot shoot if ped is doing something exlusive
-    if (isEnergyShieldActivated() || currentAction_ == NULL || !currentAction_->isExclusive()) {
+    if ( isEnergyShieldActivated( ) || currentAction_ == NULL || !currentAction_->isExclusive( ) )
+    {
         executeUseWeaponAction(elapsed, mission);
     }
+
+    // A pursuit can start/stop moving inside doExecute(), after its state
+    // transition. Refresh locomotion without restarting an unchanged animation.
     if ( !isState( pa_smFiring ) && isState( pa_smStanding | pa_smWalking | pa_smFollowing ) )
     {
         playStandOrWalkAnimation( );
@@ -588,75 +656,124 @@ void PedInstance::updateShootingTarget(const WorldPoint &aimedPt) {
  * \return Time to wait
  */
 int PedInstance::getTimeBetweenShoots(WeaponInstance *pWeapon) {
-    return getShootReactionTime() +
+    return getShootReactionTime( ) +
             pWeapon->getClass()->reloadTime();
 }
 
-bool PedInstance::experimentalIPAEnabled() {
-    const auto* context = fs_eng::AppContext::singletonPtr();
-    return context && context->experimentalIPA();
+// Check whether the experimental IPA rules apply to this agent.
+bool PedInstance::experimentalIPAEnabled( )
+{
+    const auto* context = fs_eng::AppContext::singletonPtr( );
+    return context && context->experimentalIPA( );
 }
 
-bool PedInstance::experimentalChestEnabled() {
-    const auto* context=fs_eng::AppContext::singletonPtr();
-    return context && context->experimentalChest();
+// Check whether the experimental chest rules apply to this agent.
+bool PedInstance::experimentalChestEnabled( )
+{
+    const auto* context = fs_eng::AppContext::singletonPtr( );
+    return context && context->experimentalChest( );
 }
 
 // Authorized provisional FreeSynd model, 2026-10-20. These are not DOS formulas.
-int PedInstance::chestProtectionPercent() const {
-    auto* chest=slots_[Mod::MOD_CHEST];
-    if (!experimentalChestEnabled() || !chest) return 0;
-    switch(chest->getVersion()) {
-        case Mod::MOD_V1: return 10;
-        case Mod::MOD_V2: return 25;
-        case Mod::MOD_V3: return 40;
+int PedInstance::chestProtectionPercent( ) const
+{
+    auto* chest = slots_[Mod::MOD_CHEST];
+    if ( !experimentalChestEnabled( ) || !chest )
+    {
+        return 0;
+    }
+    switch ( chest->getVersion( ) )
+    {
+        case Mod::MOD_V1:
+            return 10;
+        case Mod::MOD_V2:
+            return 25;
+        case Mod::MOD_V3:
+            return 40;
     }
     return 0;
 }
 
-uint32_t PedInstance::chestRegenerationPeriod() const {
-    auto* chest=slots_[Mod::MOD_CHEST];
-    if (!chest) return 0;
-    const auto minimum=experimentalChestEnabled() ? Mod::MOD_V3 : Mod::MOD_V2;
-    return chest->getVersion()>=minimum ? 4000u : 0u;
+// Return the interval between chest regeneration ticks.
+uint32_t PedInstance::chestRegenerationPeriod( ) const
+{
+    auto* chest = slots_[Mod::MOD_CHEST];
+    if ( !chest )
+    {
+        return 0;
+    }
+    const auto minimum = experimentalChestEnabled( ) ? Mod::MOD_V3 : Mod::MOD_V2;
+    return chest->getVersion( ) >= minimum ? 4000u : 0u;
 }
 
 // Provisional FreeSynd model authorized 2026-10-19; not reconstructed DOS formulas.
-int PedInstance::getShootReactionTime() const {
-    if (!experimentalIPAEnabled() || type_ != kPedTypeAgent) return kDefaultShootReactionTime;
+int PedInstance::getShootReactionTime( ) const
+{
+    if ( !experimentalIPAEnabled( ) || type_ != kPedTypeAgent )
+    {
+        return kDefaultShootReactionTime;
+    }
     const auto* brain = slots_[Mod::MOD_BRAIN];
-    const double brainBoost = brain ? 1.0 + 0.1 * (slots_[Mod::MOD_BRAIN]->getVersion() + 1) : 1.0;
-    return std::clamp(static_cast<int>(kDefaultShootReactionTime / (adrenaline_.getMultiplier() * brainBoost)), 40, 800);
+    const double brainBoost = brain ? 1.0 + 0.1 * (slots_[Mod::MOD_BRAIN]->getVersion( ) + 1) : 1.0;
+    return std::clamp(
+        static_cast<int>( kDefaultShootReactionTime / (adrenaline_.getMultiplier( ) * brainBoost) ), 40,
+        800 );
 }
 
-int PedInstance::perceptionRange() const {
-    if (!experimentalIPAEnabled() || type_ != kPedTypeAgent) return sight_range_;
-    return static_cast<int>(sight_range_ * perception_.getMultiplier());
+// Return the pedestrian's current perception distance.
+int PedInstance::perceptionRange( ) const
+{
+    if ( !experimentalIPAEnabled( ) || type_ != kPedTypeAgent )
+    {
+        return sight_range_;
+    }
+    return static_cast<int>( sight_range_ * perception_.getMultiplier( ) );
 }
 
-bool PedInstance::autonomousDefenseEnabled() const {
-    return experimentalIPAEnabled() && is_our_ && intelligence_.getMultiplier() > 1.0;
+// Check whether the agent can initiate a defensive attack.
+bool PedInstance::autonomousDefenseEnabled( ) const
+{
+    return experimentalIPAEnabled( ) && is_our_ && intelligence_.getMultiplier( ) > 1.0;
 }
 
-double PedInstance::shotSpreadAngle(Weapon* weapon) const {
-    if (!weapon || weapon->dmgType()!=kDmgTypeBullet) return 0.0;
+// Calculate the effective spread for the equipped weapon.
+double PedInstance::shotSpreadAngle( Weapon* weapon ) const
+{
+    if ( !weapon || weapon->dmgType( ) != kDmgTypeBullet )
+    {
+        return 0.0;
+    }
     // Automatic bullet weapons have their own dispersion even without IPA.
     // Other weapons retain the existing optional personal aim model.
-    const bool automatic = weapon->getType() == Weapon::Uzi || weapon->getType() == Weapon::Minigun;
-    if (!automatic && (!experimentalIPAEnabled() || type_ != kPedTypeAgent)) return 0.0;
-    return weapon->shotAngle()*(1.0-std::clamp(weapon->shotAcurracy(),0.0,1.0))*getShotSpreadMultiplier();
+    const bool automatic = weapon->getType( ) == Weapon::Uzi || weapon->getType( ) == Weapon::Minigun;
+    if ( !automatic && (!experimentalIPAEnabled( ) || type_ != kPedTypeAgent) )
+    {
+        return 0.0;
+    }
+    return weapon->shotAngle( ) * (1.0 - std::clamp( weapon->shotAcurracy( ), 0.0, 1.0 )) *
+           getShotSpreadMultiplier( );
 }
 
-double PedInstance::getShotSpreadMultiplier() const {
-    if (!experimentalIPAEnabled() || type_ != kPedTypeAgent) return 1.0;
-    int modLevels = 0;
-    for (auto type : {Mod::MOD_EYES, Mod::MOD_BRAIN, Mod::MOD_ARMS}) {
-        if (slots_[type]) modLevels += slots_[type]->getVersion() + 1;
+// Calculate the equipment and IPA multiplier for weapon spread.
+double PedInstance::getShotSpreadMultiplier( ) const
+{
+    if ( !experimentalIPAEnabled( ) || type_ != kPedTypeAgent )
+    {
+        return 1.0;
     }
-    const double haste = std::max(0.0, static_cast<double>(adrenaline_.getMultiplier()) - 1.0);
-    const double uncertainty = std::max(0.0, 1.5 - intelligence_.getMultiplier());
-    return std::clamp((1.0 + haste * uncertainty) /
-        (perception_.getMultiplier() * (1.0 + 0.05 * modLevels)), 0.25, 2.0);
+    int modLevels = 0;
+    for ( auto type : { Mod::MOD_EYES, Mod::MOD_BRAIN, Mod::MOD_ARMS } )
+    {
+        if ( slots_[type] )
+        {
+            modLevels += slots_[type]->getVersion( ) + 1;
+        }
+    }
+    const double haste = std::max( 0.0, static_cast<double>( adrenaline_.getMultiplier( ) ) - 1.0 );
+    const double uncertainty = std::max( 0.0, 1.5 - intelligence_.getMultiplier( ) );
+    return std::clamp( (1.0 + haste * uncertainty) /
+                           (perception_.getMultiplier( ) * (1.0 + 0.05 * modLevels)),
+                       0.25, 2.0 );
 }
 
 /*!
@@ -666,17 +783,23 @@ double PedInstance::getShotSpreadMultiplier() const {
  * be destroyed.
  * Without Chest V2/V3 the command has no effect.
  */
-bool PedInstance::commitSuicide(Mission* mission) {
-    if (!mission || !canTakeAction(Action::kActTypeHit) || selfDestructRequested_ ||
-        !hasMinimumVersionOfMod(Mod::MOD_CHEST, Mod::MOD_V2)) return false;
+bool PedInstance::commitSuicide( Mission* mission )
+{
+    if ( !mission || !canTakeAction( Action::kActTypeHit ) || selfDestructRequested_ ||
+         !hasMinimumVersionOfMod( Mod::MOD_CHEST, Mod::MOD_V2 ) )
+    {
+        return false;
+    }
     selfDestructRequested_ = true;
-    Explosion::createExplosion(mission,this,512.0,16);
+    Explosion::createExplosion( mission, this, 512.0, 16 );
     // Self-destruction must kill its owner even with extra HP or inside a vehicle
     // (ordinary area damage excludes occupants). Keep the existing blast for others.
-    DamageToInflict self{};
-    self.dtype=kDmgTypeExplosion; self.d_owner=this; self.dvalue=health();
-    self.originLocW=WorldPoint(position());
-    insertHitAction(self);
+    DamageToInflict self{ };
+    self.dtype = kDmgTypeExplosion;
+    self.d_owner = this;
+    self.dvalue = health( );
+    self.originLocW = WorldPoint( position( ) );
+    insertHitAction( self );
     return true;
 }
 
@@ -762,7 +885,8 @@ void PedInstance::showPath(int scrollX, int scrollY, fs_eng::FSColor color) {
 void PedInstance::playStandOrWalkAnimation() {
     Weapon::WeaponAnimIndex weapon_idx =
         selectedWeapon() ? selectedWeapon()->index() : Weapon::Unarmed_Anim;
-    const auto animation = isMoving( ) ? animations_.walkAnimations[weapon_idx] : animations_.standAnimations[weapon_idx];
+    const auto animation =
+        isMoving( ) ? animations_.walkAnimations[weapon_idx] : animations_.standAnimations[weapon_idx];
     if ( !animationPlayer_->isCurrentAnimation( animation ) )
     {
         animationPlayer_->play( animation );
@@ -773,27 +897,33 @@ void PedInstance::playStandAndShootAnimation() {
     Weapon::WeaponAnimIndex weapon_idx =
         selectedWeapon() ? selectedWeapon()->index() : Weapon::Unarmed_Anim;
     const auto animation = animations_.standShootAnimations[weapon_idx];
-    if (!animationPlayer_->isCurrentAnimation(animation)) {
-        animationPlayer_->play(animation);
+    if ( !animationPlayer_->isCurrentAnimation( animation ) )
+    {
+        animationPlayer_->play( animation );
     }
 }
 
-double PedInstance::shotReadiness() const {
-    const auto* shot=dynamic_cast<const ShootAction*>(pUseWeaponAction_);
-    return shot ? shot->readiness() : 1.0;
+// Return progress through the current firing cycle.
+double PedInstance::shotReadiness( ) const
+{
+    const auto* shot = dynamic_cast<const ShootAction*>( pUseWeaponAction_ );
+    return shot ? shot->readiness( ) : 1.0;
 }
 
-uint32_t PedInstance::shootAnimationDuration(WeaponInstance *weapon) {
-    return animationPlayer_->duration(isMoving() ? animations_.walkShootAnimations[weapon->index()] :
-        animations_.standShootAnimations[weapon->index()]);
+// Return the duration of the firing animation.
+uint32_t PedInstance::shootAnimationDuration( WeaponInstance* weapon )
+{
+    return animationPlayer_->duration( isMoving( ) ? animations_.walkShootAnimations[weapon->index( )]
+                                                   : animations_.standShootAnimations[weapon->index( )] );
 }
 
 void PedInstance::playWalkAndShootAnimation() {
     Weapon::WeaponAnimIndex weapon_idx =
         selectedWeapon() ? selectedWeapon()->index() : Weapon::Unarmed_Anim;
     const auto animation = animations_.walkShootAnimations[weapon_idx];
-    if (!animationPlayer_->isCurrentAnimation(animation)) {
-        animationPlayer_->play(animation);
+    if ( !animationPlayer_->isCurrentAnimation( animation ) )
+    {
+        animationPlayer_->play( animation );
     }
 }
 
@@ -809,8 +939,10 @@ void PedInstance::playDyingAnimation() {
     animationPlayer_->play(animations_.dyingAnimation);
 }
 
-void PedInstance::playGetUpAnimation() {
-    animationPlayer_->playReverse(animations_.dyingAnimation);
+// Play the fall sequence in reverse as the driver stands up.
+void PedInstance::playGetUpAnimation( )
+{
+    animationPlayer_->playReverse( animations_.dyingAnimation );
 }
 
 void PedInstance::playDeadAnimation() {
@@ -846,13 +978,6 @@ void PedInstance::playPersuadedAnimation() {
 }
 
 void PedInstance::draw(const Point2D &screenPos) {
-    if ( animationPlayer_->isCurrentAnimation( animations_.walkBurnAnimation ) ||
-         animationPlayer_->isCurrentAnimation( animations_.dyingBurnAnimation ) )
-    {
-        fs_eng::collectFireLight( pos_.tx + pos_.ox / 256.0, pos_.ty + pos_.oy / 256.0,
-                                  pos_.tz + pos_.oz / 128.0 + 0.4, id( ), 1.25, 0.75 );
-    }
-
 
     // ensure on map
     if (screenPos.x < 110 || screenPos.y < 0 || !isDrawable())
@@ -862,10 +987,11 @@ void PedInstance::draw(const Point2D &screenPos) {
         selectedWeapon() ? selectedWeapon()->index() : Weapon::Unarmed_Anim;
     Point2D posWithOffs = addOffs(screenPos);
 
-    if (animationPlayer_->isCurrentAnimation(animations_.walkBurnAnimation) ||
-        animationPlayer_->isCurrentAnimation(animations_.dyingBurnAnimation)) {
-        fs_eng::collectFireLight(pos_.tx+pos_.ox/256.0,pos_.ty+pos_.oy/256.0,
-            pos_.tz+pos_.oz/128.0+0.4,id(),1.25,0.75);
+    if ( animationPlayer_->isCurrentAnimation( animations_.walkBurnAnimation ) ||
+         animationPlayer_->isCurrentAnimation( animations_.dyingBurnAnimation ) )
+    {
+        fs_eng::collectFireLight( pos_.tx + pos_.ox / 256.0, pos_.ty + pos_.oy / 256.0,
+                                  pos_.tz + pos_.oz / 128.0 + 0.4, id( ), 1.25, 0.75 );
     }
 
     if (animationPlayer_->isCurrentAnimation(animations_.standAnimations[weapon_idx])) {
@@ -922,7 +1048,7 @@ bool PedInstance::inSightRange(MapObject *t) {
  */
 bool PedInstance::canSelectWeapon(WeaponInstance *pNewWeapon) {
     // A player's device selection must not wait for the automatic shot cycle.
-    cancelAutonomousFire();
+    cancelAutonomousFire( );
     if (pNewWeapon->isInstanceOf(Weapon::MediKit)) {
         // we cas use medikit only if ped is hurt
         return health() != startHealth() &&
@@ -939,10 +1065,11 @@ bool PedInstance::canSelectWeapon(WeaponInstance *pNewWeapon) {
  * \param wi The deselected weapon
  */
 void PedInstance::handleWeaponDeselected(WeaponInstance * wi) {
-    cancelAutonomousFire();
-    if (wi->isInstanceOf(Weapon::EnergyShield)) {
-        setEnergyActivated(false);
-        destroyUseWeaponAction();
+    cancelAutonomousFire( );
+    if ( wi->isInstanceOf( Weapon::EnergyShield ) )
+    {
+        setEnergyActivated( false );
+        destroyUseWeaponAction( );
     }
     if (wi->isInstanceOf(Weapon::AccessCard)) {
         rmEmulatedGroupDef(4, og_dmPolice);
@@ -955,7 +1082,10 @@ void PedInstance::handleWeaponDeselected(WeaponInstance * wi) {
         EventManager::fire<ShootingWeaponSelectedEvent>(this, false);
     }
     // Device expiry during a hit must not replace its pending reaction animation.
-    if (isState(pa_smStanding | pa_smWalking | pa_smFollowing)) playStandOrWalkAnimation();
+    if ( isState( pa_smStanding | pa_smWalking | pa_smFollowing ) )
+    {
+        playStandOrWalkAnimation( );
+    }
 }
 
 /*!
@@ -1034,8 +1164,8 @@ void PedInstance::dropAllWeapons() {
         WeaponInstance *w = dropWeapon(0);
 
         // randomizing location for drop
-        int ox = rand() % 256;
-        int oy = rand() % 256;
+        int ox = fs_utl::simulationRandom( ) % 256;
+        int oy = fs_utl::simulationRandom( ) % 256;
         w->setPosition(pos_.tx, pos_.ty, pos_.tz, ox, oy);
         w->offzOnStairs(twd);
     }
@@ -1069,23 +1199,26 @@ void PedInstance::leaveVehicle() {
  * @return True if Ped has died due to damage received
  */
 bool PedInstance::takeDamage(DamageToInflict &damage) {
-    const int protection=chestProtectionPercent();
-    if (protection!=chestProtectionLast_) {
-        chestProtectionLast_=protection; chestProtectionRemainder_=0;
+    const int protection = chestProtectionPercent( );
+    if ( protection != chestProtectionLast_ )
+    {
+        chestProtectionLast_ = protection;
+        chestProtectionRemainder_ = 0;
     }
-    int applied=damage.dvalue;
-    if (protection && damage.dtype==kDmgTypeBullet && damage.d_owner!=this && applied>0) {
+    int applied = damage.dvalue;
+    if ( protection && damage.dtype == kDmgTypeBullet && damage.d_owner != this && applied > 0 )
+    {
         // Carry absorbed fractions across hits: a 2-HP pistol must still distinguish
         // the three versions, without rounding each hit into the same protection.
-        const int64_t saved=static_cast<int64_t>(applied)*protection+chestProtectionRemainder_;
-        applied-=static_cast<int>(saved/100);
-        chestProtectionRemainder_=static_cast<int>(saved%100);
+        const int64_t saved = static_cast<int64_t>( applied ) * protection + chestProtectionRemainder_;
+        applied -= static_cast<int>( saved / 100 );
+        chestProtectionRemainder_ = static_cast<int>( saved % 100 );
     }
-    const int healthBefore = health();
-    decreaseHealth(applied);
-    LOG(Log::k_FLG_GAME, "Combat", "damage",
-        ("target=%u ours=%d type=%d damage=%d raw=%d chest_pct=%d hp=%d->%d\n",
-         id(), isOurAgent(), static_cast<int>(damage.dtype), applied,damage.dvalue,protection,healthBefore,health()))
+    const int healthBefore = health( );
+    decreaseHealth( applied );
+    LOG( Log::k_FLG_GAME, "Combat", "damage",
+         ("target=%u ours=%d type=%d damage=%d raw=%d chest_pct=%d hp=%d->%d\n", id( ), isOurAgent( ),
+           static_cast<int>( damage.dtype ), applied, damage.dvalue, protection, healthBefore, health( )) )
     return isDead();
 }
 
@@ -1094,29 +1227,32 @@ bool PedInstance::takeDamage(DamageToInflict &damage) {
  * \param d Damage description
  */
 void PedInstance::handleHit(DamageToInflict &d) {
-    const auto* context = fs_eng::AppContext::singletonPtr();
-    if ((!context || !context->friendlyFire()) && isPlayerTeam() && d.d_owner != this &&
-        (d.dtype & (kDmgTypeBullet | kDmgTypeLaser | kDmgTypeBurn | kDmgTypeExplosion)) &&
-        d.isFromPlayerTeam()) {
-        LOG(Log::k_FLG_GAME, "Combat", "friendlyFireBlocked", ("target=%u type=%d\n", id(), static_cast<int>(d.dtype)))
+    const auto* context = fs_eng::AppContext::singletonPtr( );
+    if ( (!context || !context->friendlyFire( )) && isPlayerTeam( ) && d.d_owner != this &&
+         (d.dtype & (kDmgTypeBullet | kDmgTypeLaser | kDmgTypeBurn | kDmgTypeExplosion)) &&
+         d.isFromPlayerTeam( ) )
+    {
+        LOG( Log::k_FLG_GAME, "Combat", "friendlyFireBlocked",
+             ("target=%u type=%d\n", id( ), static_cast<int>( d.dtype )) )
         return;
     }
     // Protection is evaluated at impact, before recoil queues delayed damage.
     // Selecting a shield later must not undo an already accepted hit.
-    if (d.dtype == kDmgTypeBullet && d.d_owner != this && isEnergyShieldActivated()) {
+    if ( d.dtype == kDmgTypeBullet && d.d_owner != this && isEnergyShieldActivated( ) )
+    {
         return;
     }
     if (canTakeAction(fs_knl::Action::kActTypeHit)) {
-        LOG(Log::k_FLG_GAME, "Combat", "hit",
-            ("source=%d sourceNature=%s target=%u ours=%d weapon=%d type=%d damage=%d\n",
-             d.d_owner ? static_cast<int>(d.d_owner->id()) : -1,
-             d.d_owner ? d.d_owner->natureName() : "none", id(), isOurAgent(),
-             d.pWeapon ? static_cast<int>(d.pWeapon->getClass()->getType()) : -1,
-             static_cast<int>(d.dtype), d.dvalue))
+        LOG( Log::k_FLG_GAME, "Combat", "hit",
+             ("source=%d sourceNature=%s target=%u ours=%d weapon=%d type=%d damage=%d\n",
+               d.d_owner ? static_cast<int>( d.d_owner->id( ) ) : -1,
+               d.d_owner ? d.d_owner->natureName( ) : "none", id( ), isOurAgent( ),
+               d.pWeapon ? static_cast<int>( d.pWeapon->getClass( )->getType( ) ) : -1,
+               static_cast<int>( d.dtype ), d.dvalue) )
         insertHitAction(d);
 
         // Alert behaviour
-        behaviour_.handleBehaviourEvent(Behaviour::kBehvEvtHit, &d);
+        behaviour_.handleBehaviourEvent( Behaviour::kBehvEvtHit, &d );
     }
 }
 
@@ -1160,9 +1296,10 @@ void PedInstance::handleDeath(const DamageToInflict &damage) {
 
     updatePersuadedRelations(g_missionCtrl.mission()->getSquad());
 
-    if (damage.d_owner && damage.d_owner != this && damage.d_owner->is(MapObject::kNaturePed)) {
-        auto *killer = static_cast<PedInstance *>(damage.d_owner);
-        killer->behaviour().handleBehaviourEvent(Behaviour::kBehvEvtKilledPed, this);
+    if ( damage.d_owner && damage.d_owner != this && damage.d_owner->is( MapObject::kNaturePed ) )
+    {
+        auto* killer = static_cast<PedInstance*>( damage.d_owner );
+        killer->behaviour( ).handleBehaviourEvent( Behaviour::kBehvEvtKilledPed, this );
     }
 
     // send an event to alert agent died
@@ -1345,17 +1482,7 @@ void PedInstance::setIPAAmount(IPAStim::IPAType ipaType, uint8_t percentage) {
  * ipa, etc.
  */
 int PedInstance::applySpeedModifier(int speed) {
-    float speed_new = static_cast<float>(speed) * getSpeedMultiplier();
-
-    int weight_max = getMaxWeight();
-    int weight_inv = getInventoryWeight();
-
-    if (weight_inv > weight_max) {
-        if ((weight_inv / weight_max) > 1)
-            speed_new = kAgentMaxSpeedWithOverweight;
-        else
-            speed_new /= 2;
-    }
+    float speed_new = getSpeedWithInventoryWeight( speed, getInventoryWeight( ) );
 
     if (obj_group_def_ == PedInstance::og_dmAgent)
     {
@@ -1369,7 +1496,10 @@ int PedInstance::applySpeedModifier(int speed) {
         //speed_new >>= 1;
     }
 
-    if (isInPanic()) speed_new *= g_Ctx.npcFleeSpeed() / 100.0f; // Local NPC model, not DOS.
+    if ( isInPanic( ) )
+    {
+        speed_new *= g_Ctx.npcFleeSpeed( ) / 100.0f;
+    } // Local NPC model, not DOS.
     return static_cast<int>(speed_new);
 }
 

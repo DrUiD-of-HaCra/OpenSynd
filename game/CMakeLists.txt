@@ -23,7 +23,13 @@
 # Add this folder to the include directories.
 include_directories (${CMAKE_CURRENT_SOURCE_DIR})
 
+add_executable( light_capture ../tools/inspect_light_capture.cpp )
+target_link_libraries( light_capture PRIVATE Freesynd::Engine Freesynd::Utils )
+install( TARGETS light_capture DESTINATION . )
+
 set (SOURCES
+    core/testlevel.cpp
+    menus/sessionreplay.cpp
 	app.cpp
 	core/gamesession.cpp
 	core/gamecontroller.cpp
@@ -48,7 +54,13 @@ set (SOURCES
 if (APPLE AND "${SDL_INCLUDE_DIR}" MATCHES ".framework")
 	# When using the official SDL 1.2 framework for Mac,
 	# you must link in an implementation of SDLmain.
-	set (SOURCES ${SOURCES} SDLMain.m)
+	add_executable( light_capture ../tools/inspect_light_capture.cpp )
+target_link_libraries( light_capture PRIVATE Freesynd::Engine Freesynd::Utils )
+install( TARGETS light_capture DESTINATION . )
+
+set (SOURCES
+    core/testlevel.cpp
+    menus/sessionreplay.cpp ${SOURCES} SDLMain.m)
 endif()
 
 set(HEADERS
@@ -79,6 +91,7 @@ source_group(Core REGULAR_EXPRESSION core/*)
 
 # When building for Mac, it will build as a Bundle
 add_executable (opensynd MACOSX_BUNDLE ${SOURCES} ${HEADERS})
+add_dependencies( opensynd light_capture )
 target_include_directories(opensynd PRIVATE "${CMAKE_BINARY_DIR}/generated")
 if(WIN32)
   file(GLOB FREESYND_RUNTIME_DLLS "${CMAKE_SOURCE_DIR}/extern/*/lib/${FREESYND_ARCH}/*.dll")

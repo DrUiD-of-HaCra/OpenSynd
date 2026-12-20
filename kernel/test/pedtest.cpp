@@ -78,3 +78,38 @@ TEST_CASE( "Ped", "[kernel][ped]" ) {
         }
     }
 }
+TEST_CASE( "Path query diagnostics preserve route semantics", "[kernel][path-debug]" )
+{
+    using Movable = fs_knl::ShootableMovableMapObject;
+    using Result = Movable::PathDebug::Result;
+    fs_knl::PedInstance ped( 17, nullptr, fs_knl::PedInstance::kPedTypeCivilian, false, 128 );
+    ped.setStartHealth( 0, true );
+    ped.setPosition( 1, 2, 3, 10, 20, 0 );
+    fs_knl::TilePoint target( 7, 8, 3 );
+    REQUIRE( ped.pathDebug( ).result == Result::Never );
+    REQUIRE_FALSE( ped.initMovementToDestination( nullptr, target ) );
+    REQUIRE( ped.pathDebug( ).result == Result::Failed );
+    REQUIRE( ped.pathDebug( ).requests == 1 );
+    REQUIRE( ped.pathDebug( ).from.tx == 1 );
+    REQUIRE( ped.pathDebug( ).target.tx == 7 );
+    REQUIRE( ped.debugRoute( ).empty( ) );
+    REQUIRE( ped.pathDebug( ).milliseconds >= 0 );
+    {
+        Movable::PathDebugProbe query( ped, target );
+        REQUIRE( query.finish( true ) );
+    }
+    REQUIRE( ped.pathDebug( ).result == Result::Found );
+    {
+        Movable::PathDebugProbe query( ped, target );
+        query.partial = true;
+        REQUIRE( query.finish( true ) );
+    }
+    REQUIRE( ped.pathDebug( ).result == Result::Partial );
+    REQUIRE( ped.pathDebug( ).requests == 3 );
+    REQUIRE( ped.position( ).tx == 1 );
+    REQUIRE( ped.debugRoute( ).empty( ) );
+    {
+        Movable::PathDebugProbe query( ped, target );
+    }
+    REQUIRE( ped.pathDebug( ).result == Result::Failed );
+}

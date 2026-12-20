@@ -21,6 +21,26 @@
 
 #include "testcase.h"
 
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#include <cstdlib>
+namespace
+{
+// Failed synthetic-fixture assertions must be reported to CTest, not a modal dialog.
+struct TestAssertionOutput
+{
+
+    // Configure assertion reporting for the test process.
+    TestAssertionOutput( )
+    {
+        _CrtSetReportMode( _CRT_ASSERT, _CRTDBG_MODE_FILE );
+        _CrtSetReportFile( _CRT_ASSERT, _CRTDBG_FILE_STDERR );
+        _set_abort_behavior( 0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT );
+    }
+} testAssertionOutput;
+}
+#endif
+
 void initWeaponConfigFile( ConfigFile &config ) {
     config.add("weapon.1.name", "WEAPON_PISTOL");
     config.add("weapon.1.icon.small", 15);

@@ -22,6 +22,7 @@
 #define MENUS_SQUADSELECTION_H_
 
 #include "fs-kernel/model/squad.h"
+#include "fs-utils/debug/sessiontape.h"
 #include "fs-kernel/model/ipastim.h"
 #include "fs-kernel/model/position.h"
 #include "fs-kernel/model/vehicle.h"
@@ -112,6 +113,31 @@ class SquadSelection {
              SquadSelection *pSel_;
      };
 
+    // Record the squad order for mission replay.
+    fs_utl::SessionTape::CommandScope recordCommand( std::string name, std::vector<int64_t> values = { } )
+     {
+         values.insert( values.begin( ),
+                        { static_cast<int64_t>( selected_agents_ ), static_cast<int64_t>( leader_ ) } );
+         return fs_utl::SessionTape::CommandScope( std::move( name ), std::move( values ) );
+     }
+
+     // Restore the selection encoded in the recorded command.
+     void restoreReplaySelection( size_t mask, size_t leader )
+     {
+         if ( mask > 15 || leader >= 4 || (mask && !(mask & (size_t{ 1 } << leader))) )
+         {
+             throw std::runtime_error( "Invalid session selection" );
+         }
+         for ( size_t slot = 0; slot < 4; ++slot )
+         {
+             if ( (mask & (size_t{ 1 } << slot)) && !pSquad_->member( slot ) )
+             {
+                 throw std::runtime_error( "Missing session agent" );
+             }
+         }
+         selected_agents_ = mask;
+         leader_ = leader;
+     }
     //! Default constructor
     SquadSelection();
 
@@ -141,7 +167,7 @@ class SquadSelection {
      * \param agentNo The index of the slot to test (use constant kSlotN)
      */
     bool isAgentSelected(size_t agentNo) {
-        return (selected_agents_ & (1 << agentNo)) != 0;
+        return (selected_agents_ & (size_t{ 1 } << agentNo)) != 0;
     }
 
     //! Sets the squand and selects the first active agent of the squad.
@@ -161,6 +187,9 @@ class SquadSelection {
     // Returns the leader as a PedInstance
     fs_knl::PedInstance * leader() { return pSquad_->member(leader_);}
 
+    //! Selected scanner carrier (leader first), otherwise the selected leader.
+    fs_knl::PedInstance* minimapAgent( );
+
     //*************************************
     // Action on multiple agents
     //*************************************
@@ -173,18 +202,29 @@ class SquadSelection {
     //! Follow Ped
     void followPed(fs_knl::PedInstance *pPed);
     //! Enter or leave the vehicle : do the same as leader
-    bool hijackVehicle(fs_knl::GenericCar *car);
     void enterOrLeaveVehicle(fs_knl::Vehicle *pVehicle, bool addAction);
+
+    // Order the selected agent to take control of the vehicle.
+    bool hijackVehicle( fs_knl::GenericCar* car );
     //! Move selected agents to the given point
-    void moveTo( fs_knl::TilePoint &mapPt, bool addAction, fs_knl::Mission* minimapMission = nullptr );
+    void moveTo( fs_knl::TilePoint& mapPt, bool addAction, bool preciseDestination = false );
+
     //! Allow drivers to snap a click even when it is not a pedestrian destination.
-    bool moveVehiclesTo(const fs_knl::TilePoint &mapPt, bool addAction, bool preciseDestination = false);
+    bool moveVehiclesTo( const fs_knl::TilePoint& mapPt, bool addAction, bool preciseDestination = false );
     //! Every selected armed agent shoot at location
     void shootAt(const fs_knl::WorldPoint &aimedLocW);
+
     //! Apply click/drag IPA to the selected group, or to an unselected clicked slot.
-    void setIPAFromAgent(size_t slot,IPAStim::IPAType type,uint8_t percentage);
+    void setIPAFromAgent( size_t slot, IPAStim::IPAType type, uint8_t percentage );
+
+    //! Confirmed Panic Mode portion: maximum doses for living selected agents.
+    void maximizeSelectedIPA( );
+
+    // Equip the selected agents for the panic gesture.
+    void preparePanicWeapons( );
+
     //! Ctrl+D targets the active leader only; explosion collateral is handled by combat.
-    bool selfDestructActive(fs_knl::Mission* mission);
+    bool selfDestructActive( fs_knl::Mission* mission );
     //! Return true if target is in range of at least one agent
     bool isTargetInRange(fs_knl::Mission *pMission, fs_knl::ShootableMapObject *pTarget);
  private:

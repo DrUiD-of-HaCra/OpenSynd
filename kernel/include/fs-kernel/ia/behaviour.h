@@ -77,8 +77,9 @@ public:
         void *pCtxt;
     };
 
-    struct ProjectileImpact {
-        PedInstance *source;
+    struct ProjectileImpact
+    {
+        PedInstance* source;
         WorldPoint position;
     };
 
@@ -94,6 +95,18 @@ public:
     virtual ~Behaviour();
 
     void setOwner(PedInstance *pPed) { pThisPed_ = pPed; }
+
+    // Enable or disable this behavior component.
+    void setEnabled( bool enabled )
+    {
+        enabled_ = enabled;
+    }
+
+    // Check whether this behavior component is enabled.
+    bool isEnabled( ) const
+    {
+        return enabled_;
+    }
     //! Adds a component to the behaviour
     void addComponent(BehaviourComponent *pComp);
     //! Destroy existing components and set given one as new one
@@ -107,6 +120,7 @@ protected:
 protected:
     /*! The ped that use this behaviour.*/
     PedInstance *pThisPed_;
+    bool enabled_ = true;
     /*! List of behaviour components.*/
     std::list <BehaviourComponent *> compLst_;
 };
@@ -172,9 +186,13 @@ private:
 };
 
 // Provisional FreeSynd model: defend idle player agents, never replace orders.
-class PlayerAgentDefenceComponent : public BehaviourComponent {
+class PlayerAgentDefenceComponent : public BehaviourComponent
+{
 public:
-    void execute(const Behaviour::BehaviourParam &param) override;
+
+    // Update autonomous defense for the player agent.
+    void execute( const Behaviour::BehaviourParam& param ) override;
+
 private:
     uint16_t targetId_ = 0;
     bool hasTarget_ = false;
@@ -225,21 +243,35 @@ private:
 };
 
 // Optional provisional gunshot response for ordinary, non-scripted civilians.
-class CivilianStressComponent : public BehaviourComponent {
+class CivilianStressComponent : public BehaviourComponent
+{
 public:
-    void execute(const Behaviour::BehaviourParam &param) override;
-    void handleBehaviourEvent(const Behaviour::BehaviourEvent &event) override;
+
+    // Advance the civilian's response to a nearby threat.
+    void execute( const Behaviour::BehaviourParam& param ) override;
+
+    // Record events that trigger civilian stress.
+    void handleBehaviourEvent( const Behaviour::BehaviourEvent& event ) override;
+
 private:
     uint32_t remainingMs_ = 0;
-    WorldPoint threat_{};
-    void faceAway(PedInstance *ped);
+    WorldPoint threat_{ };
+
+    // Turn away from the perceived threat.
+    void faceAway( PedInstance* ped );
 };
 
 // Local criminal model: collect encountered guns and defend without pursuing.
-class CriminalSurvivalComponent : public BehaviourComponent {
+class CriminalSurvivalComponent : public BehaviourComponent
+{
 public:
-    void execute(const Behaviour::BehaviourParam &param) override;
-    void handleBehaviourEvent(const Behaviour::BehaviourEvent &event) override;
+
+    // Update scavenging, escape and defensive fire for the gangster.
+    void execute( const Behaviour::BehaviourParam& param ) override;
+
+    // Record threats that trigger the gangster's response.
+    void handleBehaviourEvent( const Behaviour::BehaviourEvent& event ) override;
+
 private:
     uint32_t pickupMs_ = 0;
     uint32_t reactionMs_ = 0;
@@ -248,32 +280,59 @@ private:
 };
 
 // Local, calm response to a visible player pointing a gun at a free walker.
-class WeaponThreatComponent : public BehaviourComponent {
+class WeaponThreatComponent : public BehaviourComponent
+{
 public:
-    void execute(const Behaviour::BehaviourParam &param) override;
+
+    // Update the pedestrian's response to a visible drawn weapon.
+    void execute( const Behaviour::BehaviourParam& param ) override;
+
 private:
-    uint32_t scanMs_ = 0, turnMs_ = 0, holsterMs_ = 0;
-    uint16_t sourceId_ = 0, drawnWeaponId_ = 0;
+    uint32_t scanMs_ = 0;
+    uint32_t turnMs_ = 0;
+    uint32_t holsterMs_ = 0;
+    uint16_t sourceId_ = 0;
+    uint16_t drawnWeaponId_ = 0;
     bool drewWeapon_ = false;
 };
 
 // Local AI model: remember seen corpses and briefly react.
-class CorpseReactionComponent : public BehaviourComponent {
+class CorpseReactionComponent : public BehaviourComponent
+{
 public:
-    void execute(const Behaviour::BehaviourParam &param) override;
-    void handleBehaviourEvent(const Behaviour::BehaviourEvent &event) override;
+
+    // Advance the pedestrian's reaction to a visible body.
+    void execute( const Behaviour::BehaviourParam& param ) override;
+
+    // Update the corpse reaction in response to mission events.
+    void handleBehaviourEvent( const Behaviour::BehaviourEvent& event ) override;
+
 private:
-    enum Phase { Idle, Look, Travel, Flee } phase_ = Idle;
+    enum Phase
+    {
+        Idle,
+        Look,
+        Travel,
+        Flee
+    } phase_ = Idle;
     std::set<uint16_t> seen_;
-    uint32_t scanMs_ = 0, phaseMs_ = 0, lookMs_ = 0;
+    uint32_t scanMs_ = 0;
+    uint32_t phaseMs_ = 0;
+    uint32_t lookMs_ = 0;
     int point_ = 0;
-    WorldPoint center_{};
-    MovementAction *savedAction_ = nullptr; // Compare before use; combat may replace it.
-    DirMoveType fleeDirection_{};
+    WorldPoint center_{ };
+    MovementAction* savedAction_ = nullptr; // Compare before use; combat may replace it.
+    DirMoveType fleeDirection_{ };
     bool gunWasSelected_ = false;
-    void finish(PedInstance *ped, bool keepStress = false);
-    void startFlee(PedInstance *ped);
-    void nextPolicePoint(Mission *mission, PedInstance *ped);
+
+    // End the pedestrian's current corpse reaction.
+    void finish( PedInstance* ped, bool keepStress = false );
+
+    // Start the timed escape from the observed corpse.
+    void startFlee( PedInstance* ped );
+
+    // Choose the next position for the officer's inspection.
+    void nextPolicePoint( Mission* mission, PedInstance* ped );
 };
 
 // Legacy response to a drawn weapon; used with civilian_stress=false.
@@ -374,7 +433,10 @@ public:
 private:
     //! looking for the nearest player agent
     PedInstance * findPlayerAgent(Mission *pMission, PedInstance *pPed);
-    void followAndShootTarget(PedInstance *pPed, PedInstance *pArmedGuy, bool retaliating = false);
+
+    // Advance the hostile pedestrian's pursuit and attack.
+    void followAndShootTarget( PedInstance* pPed, PedInstance* pArmedGuy, bool retaliating = false );
+
 private:
     static const int kEnemyScoutDistance;
 
@@ -395,12 +457,12 @@ private:
 
     PlayerHostileStatus status_;
     /*! The ped that the owner has targeted and potentially is shooting at.*/
-    PedInstance *pTarget_ = nullptr;
+    PedInstance* pTarget_ = nullptr;
     uint16_t attackerId_ = 0;
     bool retaliationPending_ = false;
     std::set<uint16_t> attackers_;
     bool lootPending_ = false;
-    WorldPoint lootCenter_{};
+    WorldPoint lootCenter_{ };
 };
 
 }

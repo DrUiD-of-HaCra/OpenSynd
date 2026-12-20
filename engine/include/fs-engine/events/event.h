@@ -37,7 +37,10 @@ typedef std::uint32_t EventID;
 class ListenerHandle
 {
 public:
-    ListenerHandle(std::uint32_t sparse_index = 0u, std::uint32_t dense_index = 0u, std::uint32_t version = 0u, EventID event_id = 0u)
+
+    // Capture the sparse and dense indices, version and event ID for this listener.
+    ListenerHandle( size_t sparse_index = 0u, size_t dense_index = 0u, std::uint32_t version = 0u,
+                    EventID event_id = 0u )
         : m_sparse_index(sparse_index),
           m_dense_index(dense_index),
           m_version(version),
@@ -45,8 +48,8 @@ public:
 
 
 public:
-    std::uint32_t m_sparse_index;
-    std::uint32_t m_dense_index;
+    size_t m_sparse_index;
+    size_t m_dense_index;
     std::uint32_t m_version;
     EventID       m_event_id;
 
@@ -75,7 +78,7 @@ struct CallbackContainer : CallbackContainerBase
 
     std::vector<ListenerHandle>             sparse;
     std::vector<size_t>              dense;
-    std::queue<std::uint32_t>               free_sparse_indices;
+    std::queue<size_t> free_sparse_indices;
 
     template<typename T_Function>
     auto add_callback(T_Function callback)->ListenerHandle;
@@ -160,7 +163,7 @@ inline EventID EventManager::get_event_id()
 template<typename T>
 inline EventID EventManager::register_event()
 {
-    s_callbacks.emplace_back(std::make_unique<CallbackContainer<T*>>(s_next_event_id));
+    s_callbacks.emplace_back( std::make_unique<CallbackContainer<T>>( s_next_event_id ) );
     return s_next_event_id++;
 }
 
@@ -182,6 +185,7 @@ inline auto CallbackContainer<T>::add_callback(T_Function callback) -> ListenerH
         free_sparse_indices.pop();
     }
 
+    sparse[sparse_index].m_dense_index = callbacks.size( );
     dense.push_back(sparse_index);
     callbacks.emplace_back(callback);
 
@@ -192,11 +196,15 @@ inline auto CallbackContainer<T>::add_callback(T_Function callback) -> ListenerH
 template<typename T>
 inline void CallbackContainer<T>::remove_callback(const ListenerHandle& handle)
 {
-    assert(handle.m_version == sparse[handle.m_sparse_index].m_version);
+    if ( handle.m_sparse_index >= sparse.size( ) ||
+         handle.m_version != sparse[handle.m_sparse_index].m_version )
+    {
+        return;
+    }
 
     sparse[handle.m_sparse_index].m_version++;
 
-    std::uint32_t remove_index = sparse[handle.m_sparse_index].m_dense_index;
+    size_t remove_index = sparse[handle.m_sparse_index].m_dense_index;
     size_t last_index = callbacks.size() - 1;
 
     dense[remove_index] = dense[last_index];

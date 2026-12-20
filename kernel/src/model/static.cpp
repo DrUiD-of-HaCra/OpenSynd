@@ -1,4 +1,4 @@
-#include "fs-engine/gfx/emissive.h"
+#include "fs-utils/misc/simulationrandom.h"
 /*
  *  FreeSynd - a remake of the classic Bullfrog game "Syndicate".
  *
@@ -29,6 +29,7 @@
 #include "fs-utils/common.h"
 #include "fs-utils/log/log.h"
 #include "fs-engine/gfx/animationmanager.h"
+#include "fs-engine/gfx/emissive.h"
 #include "fs-kernel/mgr/missionmanager.h"
 #include "fs-kernel/model/ped.h"
 
@@ -475,7 +476,7 @@ void LargeDoor::doUpdateState([[maybe_unused]] uint32_t elapsed) {
     found_peds.reserve(256);
     std::vector<PedInstance *> found_peds_mid;
     found_peds_mid.reserve(256);
-    char sign;
+    char sign = 1;
     int set_wayFree = 0;
 
     switch(state_) {
@@ -589,27 +590,29 @@ void LargeDoor::doUpdateState([[maybe_unused]] uint32_t elapsed) {
                     foundPedMid->hold_on_.wayFree = 0;
                 }
             } else {
-                for (PedInstance *pPed : found_peds) {
-                    pPed->hold_on_.wayFree = 2;
-                    pPed->hold_on_.tilex = x;
-                    pPed->hold_on_.tiley = y;
+                for ( PedInstance* nearbyPed : found_peds )
+                {
+                    nearbyPed->hold_on_.wayFree = 2;
+                    nearbyPed->hold_on_.tilex = x;
+                    nearbyPed->hold_on_.tiley = y;
                     if (orientation_ == kStaticOrientation1) {
-                        pPed->hold_on_.xadj = 1;
-                        pPed->hold_on_.yadj = 0;
+                        nearbyPed->hold_on_.xadj = 1;
+                        nearbyPed->hold_on_.yadj = 0;
                     } else if (orientation_ == kStaticOrientation2) {
-                        pPed->hold_on_.xadj = 0;
-                        pPed->hold_on_.yadj = 1;
+                        nearbyPed->hold_on_.xadj = 0;
+                        nearbyPed->hold_on_.yadj = 1;
                     }
-                    pPed->hold_on_.tilez = z;
-                    pPed->hold_on_.pathBlocker = this;
+                    nearbyPed->hold_on_.tilez = z;
+                    nearbyPed->hold_on_.pathBlocker = this;
                 }
-                for (PedInstance *pPed : found_peds_mid) {
+                for ( PedInstance* nearbyPed : found_peds_mid )
+                {
                     DamageToInflict d;
                     d.dtype = kDmgTypeCollision;
                     d.d_owner = NULL;
                     d.dvalue = 1024;
                     d.ddir = -1;
-                    pPed->handleHit(d);
+                    nearbyPed->handleHit( d );
                 }
             }
             break;
@@ -691,19 +694,20 @@ void LargeDoor::doUpdateState([[maybe_unused]] uint32_t elapsed) {
                 } while (pPed);
             }
             set_wayFree = state_ == Static::kStateDoorOpening ? 1 : 2;
-            for (PedInstance *pPed : found_peds) {
-                pPed->hold_on_.wayFree = set_wayFree;
-                pPed->hold_on_.tilex = x;
-                pPed->hold_on_.tiley = y;
+            for ( PedInstance* nearbyPed : found_peds )
+            {
+                nearbyPed->hold_on_.wayFree = static_cast<char>( set_wayFree );
+                nearbyPed->hold_on_.tilex = x;
+                nearbyPed->hold_on_.tiley = y;
                 if (orientation_ == kStaticOrientation1) {
-                    pPed->hold_on_.xadj = 1;
-                    pPed->hold_on_.yadj = 0;
+                    nearbyPed->hold_on_.xadj = 1;
+                    nearbyPed->hold_on_.yadj = 0;
                 } else if (orientation_ == kStaticOrientation2) {
-                    pPed->hold_on_.xadj = 0;
-                    pPed->hold_on_.yadj = 1;
+                    nearbyPed->hold_on_.xadj = 0;
+                    nearbyPed->hold_on_.yadj = 1;
                 }
-                pPed->hold_on_.tilez = z;
-                pPed->hold_on_.pathBlocker = this;
+                nearbyPed->hold_on_.tilez = z;
+                nearbyPed->hold_on_.pathBlocker = this;
             }
             break;
         
@@ -761,19 +765,20 @@ void LargeDoor::doUpdateState([[maybe_unused]] uint32_t elapsed) {
                     }
                 } while (pPed);
             }
-            for (PedInstance *pPed : found_peds) {
-                pPed->hold_on_.wayFree = set_wayFree;
-                pPed->hold_on_.tilex = x;
-                pPed->hold_on_.tiley = y;
+            for ( PedInstance* nearbyPed : found_peds )
+            {
+                nearbyPed->hold_on_.wayFree = static_cast<char>( set_wayFree );
+                nearbyPed->hold_on_.tilex = x;
+                nearbyPed->hold_on_.tiley = y;
                 if (orientation_ == kStaticOrientation1) {
-                    pPed->hold_on_.xadj = 1;
-                    pPed->hold_on_.yadj = 0;
+                    nearbyPed->hold_on_.xadj = 1;
+                    nearbyPed->hold_on_.yadj = 0;
                 } else if (orientation_ == kStaticOrientation2) {
-                    pPed->hold_on_.xadj = 0;
-                    pPed->hold_on_.yadj = 1;
+                    nearbyPed->hold_on_.xadj = 0;
+                    nearbyPed->hold_on_.yadj = 1;
                 }
-                pPed->hold_on_.tilez = z;
-                pPed->hold_on_.pathBlocker = this;
+                nearbyPed->hold_on_.tilez = z;
+                nearbyPed->hold_on_.pathBlocker = this;
             }
             break;
     }
@@ -815,7 +820,6 @@ void Tree::draw(const Point2D &screenPos) {
         fs_eng::collectFireLight( pos_.tx + pos_.ox / 256.0, pos_.ty + pos_.oy / 256.0,
                                   pos_.tz + pos_.oz / 128.0 + 0.75, id( ), 2.0, 0.85 );
     }
-
     Point2D posWithOffs = addOffs(screenPos);
     animationPlayer_->draw(posWithOffs, 0);
 }
@@ -918,7 +922,8 @@ void EtcObj::draw(const Point2D &screenPos) {
 NeonSign::NeonSign(uint16_t anId, Map *pMap, uint16_t anim, uint16_t currentFrame) : 
         Static(anId, pMap, Static::smt_NeonSign) {
     uint16_t animation = animationPlayer_->addAnimation(anim, fs_eng::kAnimationModeLoop);
-    animationPlayer_->play(animation, g_SpriteMgr.getFrameFromFrameIndx(currentFrame));
+    animationPlayer_->play(
+        animation, fs_utl::checkedNarrow<uint8_t>( g_SpriteMgr.getFrameFromFrameIndx( currentFrame ) ) );
     setExcludedFromBlockers(true);
     setSize(32, 1, 48);
 }
@@ -1012,7 +1017,11 @@ void Semaphore::draw(const Point2D &screenPos) {
     animationPlayer_->draw(addOffs(screenPos), animOffset_);
 }
 
-AnimWindow::AnimWindow(uint16_t anId, Map *pMap, uint16_t anim) : Static(anId, pMap, smt_AnimatedWindow) {
+// Seed once from mission state and stable ID without advancing the simulation.
+AnimWindow::AnimWindow( uint16_t anId, Map* pMap, uint16_t anim )
+    : Static( anId, pMap, smt_AnimatedWindow ),
+      windowRandom_( static_cast<uint32_t>( fs_utl::SimulationRandom::instance( ).state( ) ) + anId + 1u )
+{
     setExcludedFromBlockers(true);
     //setFramesPerSec(4);
     animLigthOff_ = animationPlayer_->addAnimation(anim);
@@ -1036,7 +1045,8 @@ void AnimWindow::handleAnimationEnded() {
     if (animationPlayer_->isCurrentAnimation(animLigthOff_)) {
         // decide to start switching lights on
         // or continue being in dark
-        if (rand() % 100 > 60) {
+        if ( windowRandom_( ) % 100 > 60 )
+        {
             playLightOffAnimation();
         } else {
             playLightSwitchingAnimation();
@@ -1047,7 +1057,8 @@ void AnimWindow::handleAnimationEnded() {
         playShowPedAnimation();
     } else if (animationPlayer_->isCurrentAnimation(animShowPed_)) {
         // continue showing ped or hide it
-        if (rand() % 100 > 50) {
+        if ( windowRandom_( ) % 100 > 50 )
+        {
             playShowPedAnimation();
         } else {
             animationPlayer_->play(animPedDisappears_);
@@ -1057,7 +1068,7 @@ void AnimWindow::handleAnimationEnded() {
     } else if (animationPlayer_->isCurrentAnimation(animLightOn_)) {
         // we will continue showing lightson or switch
         // lights off or show ped
-        int rnd_v = rand() % 100;
+        int rnd_v = windowRandom_( ) % 100;
         if (rnd_v > 80) {
             playLightOnAnimation();
         } else if (rnd_v > 60) {

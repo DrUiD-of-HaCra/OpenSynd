@@ -76,7 +76,7 @@ float IPAStim::getMultiplier() const
     } else {
         // < 0
         // range: 0.5 up towards 1
-        float mult = 1.0/part_of_two(magnitude);
+        float mult = 1.0f / part_of_two( magnitude );
         assert(mult >= 0.5 && mult <= 1.0);
         //printf("%s reduce: m:%d->%fx\n", getName(), magnitude_, mult);
         return mult;

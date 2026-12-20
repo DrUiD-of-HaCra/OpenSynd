@@ -49,6 +49,19 @@ public:
     uint8_t dependency() const { return dependency_; }
     uint8_t effect()    const { return effect_; }
 
+    // Scenario saves store percentages, unlike original data bytes (0..255).
+    bool restorePercentages( uint8_t amount, uint8_t dependency, uint8_t effect )
+    {
+        if ( amount > 100 || dependency > 100 || effect > 100 )
+        {
+            return false;
+        }
+        setLevels( amount, dependency, effect );
+        effect_timer_.reset( );
+        dependency_timer_.reset( );
+        return true;
+    }
+
     //! Return value varies from 0.5 to 2 and returns 1 for 'neutral' adrenaline.
     float getMultiplier() const;
 

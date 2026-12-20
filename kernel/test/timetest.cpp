@@ -20,8 +20,29 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "fs-kernel/model/time.h"
+#include "fs-utils/debug/debug.h"
+namespace
+{
+struct LegacyDay
+{
+    int previous = fs_utl::DebugConsole::instance( ).environment.daySeconds;
+
+    // Switch the fixture to the legacy campaign day length.
+    LegacyDay( )
+    {
+        fs_utl::DebugConsole::instance( ).environment.daySeconds = 96;
+    }
+
+    // Restore the previous campaign clock configuration.
+    ~LegacyDay( )
+    {
+        fs_utl::DebugConsole::instance( ).environment.daySeconds = previous;
+    }
+};
+}
 
 TEST_CASE( "GameTime", "[kernel][gametime]" ) {
+    LegacyDay rate;
     fs_knl::GameTime cut;
 
     SECTION( "Should initialize with right value") {
@@ -107,4 +128,49 @@ TEST_CASE( "GameTime", "[kernel][gametime]" ) {
             REQUIRE( cut.diffInDays(previousTime) == 372 );
         }
     }
+}
+
+TEST_CASE( "Mission clock projects the campaign calendar without advancing settlement", "[kernel][gametime]" )
+{
+    LegacyDay rate;
+    fs_knl::GameTime campaign;
+    campaign.setTime( 85, 10, 23 );
+    campaign.updateTime( 2000 );
+    const auto preview = campaign.projected( 4000 );
+    REQUIRE( preview.hudText( ) == "00:11:85NC" );
+    REQUIRE( preview.fractionalHour( ) == 0.5 );
+    REQUIRE( campaign.hudText( ) == "23:10:85NC" );
+    REQUIRE( campaign.projected( 4000 ).hudText( ) == preview.hudText( ) ); // paused rendering
+    campaign.updateTime( 4000 ); // existing once-only mission settlement
+    REQUIRE( campaign.hudText( ) == preview.hudText( ) );
+    campaign.cheatAccelerateTime( );
+    campaign.reset( );
+    REQUIRE( campaign.projected( 500 ).fractionalHour( ) == 0.5 );
+}
+
+TEST_CASE( "Console day length drives the campaign and retains the hour fraction", "[kernel][gametime]" )
+{
+    auto& console = fs_utl::DebugConsole::instance( );
+    const auto saved = console.environment;
+    console.environment = fs_utl::EnvironmentSettings{ };
+    REQUIRE( console.environment.daySeconds == 240 );
+    REQUIRE( console.environment.sync == 1 );
+    fs_knl::GameTime time;
+    REQUIRE( time.updateTime( 240000 ) == 24 );
+    REQUIRE( time.currentDay( ) == 2 );
+    REQUIRE( time.hudText( ) == "00:2:85NC" );
+    std::string menu;
+    time.getTimeAsStr( menu );
+    REQUIRE( time.hudText( ) == menu );
+    time.updateTime( 3000 ); // 0.3 hours at ten seconds per hour
+    const auto before = time.fractionalHour( );
+    console.execute( "env.day_seconds 20" );
+    REQUIRE( console.environment.sync == 1 );
+    REQUIRE( time.fractionalHour( ) == before );
+    REQUIRE( time.updateTime( 20000 ) == 24 );
+    REQUIRE( time.currentDay( ) == 3 );
+    console.execute( "env.hour_seconds 10" );
+    REQUIRE( console.environment.daySeconds == 240 );
+    REQUIRE( console.environment.sync == 1 );
+    console.environment = saved;
 }

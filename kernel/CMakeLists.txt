@@ -58,6 +58,8 @@ set(HEADER_LIST
     )
 
 set(SOURCE_LIST
+    "${PROJECT_SOURCE_DIR}/kernel/src/mgr/testlevel.cpp"
+    "${PROJECT_SOURCE_DIR}/kernel/src/model/testlevel.cpp"
     "${PROJECT_SOURCE_DIR}/kernel/src/model/agent.cpp"
     "${PROJECT_SOURCE_DIR}/kernel/src/model/ipastim.cpp"
     "${PROJECT_SOURCE_DIR}/kernel/src/model/mod.cpp"

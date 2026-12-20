@@ -33,6 +33,7 @@
 #include "fs-kernel/mgr/mapmanager.h"
 #include "fs-kernel/model/missionbriefing.h"
 #include "fs-kernel/model/mission.h"
+#include "fs-kernel/model/testlevel.h"
 
 namespace fs_knl {
 /*!
@@ -42,6 +43,15 @@ namespace fs_knl {
 class MissionManager : public Singleton < MissionManager > {
 public:
     MissionManager(fs_eng::TileManager *pTileManager);
+
+    // Release resources owned by the mission manager.
+    ~MissionManager( )
+    {
+        destroyMission( );
+    }
+
+    // Construct a playable mission from the supplied test scenario.
+    Mission* loadTestLevel( const TestLevelScene& scene );
     //! Loads mission for the given mission id
     Mission *loadMission(int missionId, int paletteId);
     //! Loads briefing for the given mission id
@@ -105,6 +115,8 @@ private:
 
 private:
     MapManager mapManager_;
+    fs_eng::TileManager* testTileManager_;
+    std::unique_ptr<Map> testMap_;
     /*!
      * Currently played mission.
      */

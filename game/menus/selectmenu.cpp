@@ -33,13 +33,14 @@
 #include "core/gamecontroller.h"
 #include "core/gamesession.h"
 #include "fs-engine/system/system.h"
+#include "fs-kernel/model/ped.h"
 
 using fs_eng::FontManager;
 
 const int SelectMenu::kSegmentSize = 8;
 
 SelectMenu::SelectMenu(fs_eng::MenuManager * m):
-        fs_eng::Menu(m, fs_game_menus::kMenuIdSelect, fs_game_menus::kMenuIdMap, true),
+        fs_eng::Menu( m, fs_game_menus::kMenuIdSelect, fs_game_menus::kMenuIdMap, true ),
         cur_agent_(0), timerSelector_(250), dashOffset_(0), sel_all_(false) {
     cursorOnShow_ = kMenuCursor;
     
@@ -199,6 +200,34 @@ void SelectMenu::drawAgent()
     menu_manager_->copyFromBackground({302, 232}, 10, 2);
     menu_manager_->copyFromBackground({264, 256}, 30, 2);
 
+    // Footer below the body and inventory: the leg sprites reach y=356.
+    // Values are recalculated after every menu action.
+    auto* font = getMenuFont( FontManager::SIZE_1 );
+    const int weight = selected->getInventoryWeight( );
+    const int capacity = selected->getMaxWeight( );
+    const double speed =
+        selected->getSpeedWithInventoryWeight( fs_knl::PedInstance::kAgentBaseSpeed, weight ) / 256.0;
+    g_System.drawFillRect( { 16, 376 }, 608, 16, menu_manager_->kMenuColorBlack );
+    // Fixed columns keep labels and values stable as the inventory changes.
+    font->drawText( 16, 378, "NEUTRAL IPA", true );
+    char stats[40];
+    font->drawText( 128, 378, "LOAD", true );
+    snprintf( stats, sizeof(stats), "%d/%d", weight, capacity );
+    font->drawText( 168, 378, stats, true );
+    if ( weight > capacity )
+    {
+        font->drawText( 244, 378, "OVER", true );
+    }
+    font->drawText( 300, 378, "SPEED", true );
+    snprintf( stats, sizeof(stats), "%.2f T/S", speed );
+    font->drawText( 346, 378, stats, true );
+    font->drawText( 440, 378, "SIGHT", true );
+    snprintf( stats, sizeof(stats), "%.1f T", fs_knl::PedInstance::kAgentSightRange / 256.0 );
+    font->drawText( 488, 378, stats, true );
+    font->drawText( 568, 378, "HP", true );
+    snprintf( stats, sizeof(stats), "%d", selected->isAlive( ) ? fs_knl::PedInstance::kAgentMaxHealth : 0 );
+    font->drawText( 592, 378, stats, true );
+
     // draw inventory
     Point2D pos[8];
     fs_knl::WeaponInstance * draw_weapons[8];
@@ -297,8 +326,9 @@ void SelectMenu::drawSelectedWeaponInfos(int x, int y) {
         y += 12;
     }
 
-    if (pSelectedWeap_->displayRange() > 0) {
-        sprintf(tmp, ":%d", pSelectedWeap_->displayRange());
+    if ( pSelectedWeap_->displayRange( ) > 0 )
+    {
+        sprintf( tmp, ":%d", pSelectedWeap_->displayRange( ) );
         getMenuFont(FontManager::SIZE_1)->drawText(x, y,
             getMessage("SELECT_WPN_RANGE").c_str(), true);
         getMenuFont(FontManager::SIZE_1)->drawText(shifted_x, y, tmp, true);
@@ -493,7 +523,7 @@ void SelectMenu::handleMouseUp(Point2D point, int button)
         if (selected == NULL)
             weapon_dragged_ = NULL;
         if (weapon_dragged_) {
-            size_t target;
+            size_t target = 0;
             bool hasClickedOnTarget = false;
             if (point.x >= 20 && point.x <= 140) {
                 if (point.y >= 84 && point.y <= 150) {

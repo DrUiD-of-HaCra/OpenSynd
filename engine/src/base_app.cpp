@@ -20,7 +20,9 @@
 
 #include "fs-engine/base_app.h"
 
+#include <algorithm>
 #include <format>
+#include "fs-utils/debug/debug.h"
 
 #include "fs-utils/log/log.h"
 #include "fs-utils/io/file.h"
@@ -49,16 +51,12 @@ int CliParam::parseCommandLine(int argc, char *argv[]) {
     std::string desc = "Specify the directory where to find the user.conf file.";
     #ifdef _WIN32
     desc.append( " (default: %USERPROFILE%/.freesynd/user.conf; legacy folder retained by OpenSynd)" );
-#elif defined(__APPLE__)
-    desc.append( " (default: $HOME/.freesynd/user.conf; legacy folder retained by OpenSynd)" );
 #else
     desc.append( " (default: $HOME/.freesynd/user.conf; legacy folder retained by OpenSynd)" );
 #endif
     app.add_option("-u,--user", userConfPath_, desc)->option_text("<path>");
 
-#ifdef _DEBUG
     app.add_option("-l,--log", logMask_, "Apply the specified log flags separated by colon.")->option_text("<flag>");
-#endif
     // Add options from subclasses
     addOptions(app);
 
@@ -88,11 +86,27 @@ BaseApp::BaseApp(MenuFactory *pMenuFactory)
     running_ = false;
 }
 
-BaseApp::~BaseApp() {}
+// Release resources owned by the application.
+BaseApp::~BaseApp( )
+{
+    auto& console = fs_utl::DebugConsole::instance( );
+    console.unregisterVariable( "audio.sound_volume" );
+    console.unregisterVariable( "audio.music_volume" );
+    console.unregisterVariable( "video.max_fps" );
+    console.unregisterVariable( "gameplay.experimental_ipa" );
+    console.unregisterVariable( "gameplay.agent_observation" );
+    console.unregisterVariable( "gameplay.aim_cursor" );
+    console.unregisterVariable( "gameplay.cooldown_ring" );
+    console.unregisterVariable( "gameplay.npc_flee_speed" );
+    console.unregisterVariable( "gameplay.flying_bullets" );
+    g_Ctx.unregisterBulletConsole( );
+    console.unregisterVariable( "gameplay.experimental_chest" );
+}
 
 int BaseApp::run(int argc, char *argv[]) {
     //fs_eng::CliParam param;
 
+    Log::initializeOnce( );
     int res = getCliParam().parseCommandLine(argc, argv);
     if ( res == -1) { // help
         return 0;
@@ -101,11 +115,16 @@ int BaseApp::run(int argc, char *argv[]) {
     }
 
     // Initialize log
-    Log::initialize(getCliParam().getLogMask(), "game.log");
+    Log::setMask( getCliParam( ).getLogMask( ) );
 
     LOG(Log::k_FLG_INFO, "Main", "main", ("----- Initializing application..."))
     if (initialize()) {
         LOG(Log::k_FLG_INFO, "Main", "main", ("----- Initializing application completed"))
+        const auto startupResult = fs_utl::DebugConsole::instance( ).executeStartupScript( );
+        if ( !startupResult.empty( ) )
+        {
+            Log::write( startupResult.starts_with( "ERROR:" ) ? "ERROR" : "INFO", "Console", startupResult );
+        }
         LOG(Log::k_FLG_INFO, "Main", "main", ("----- Starting game loop"))
         res = run();
     } else {
@@ -121,6 +140,9 @@ bool BaseApp::initialize() {
         LOG(Log::k_FLG_INFO, "BaseApp", "initialize", ("App initialization started..."))
         const CliParam& param = getCliParam();
         context_->readConfiguration(param.getIniPath(), param.getUserConfDir());
+        std::filesystem::path profile;
+        fs_utl::File::getUserConfFullPath( profile );
+        fs_utl::DebugConsole::instance( ).setStorageDirectory( profile.parent_path( ) / "console" );
 
         if (context_->isTestFiles()) {
             if (!fs_utl::File::testOriginalData()) {
@@ -130,8 +152,9 @@ bool BaseApp::initialize() {
             context_->deactivateTestFlag();
         }
 
-        system_->initialize(context_->isFullScreen(), context_->getWindowScale(), context_->isFreeScaling(),
-                            context_->getWindowWidth(), context_->getWindowHeight());
+        system_->initialize( context_->isFullScreen( ), context_->getWindowScale( ),
+                             context_->isFreeScaling( ), context_->getWindowWidth( ),
+                             context_->getWindowHeight( ) );
 
         menus_.initialize(isLoadIntroResources());
 
@@ -145,9 +168,112 @@ bool BaseApp::initialize() {
         music_.initialize(param.isSoundDisabled(), system_->getAudio());
         if ( system_->getAudio( )->isInitialized( ) )
         {
-            system_->getAudio( )->setMusicVolume( context_->getMusicVolume( ) );
+            music_.setVolume( context_->getMusicVolume( ) );
         }
 
+        auto& console = fs_utl::DebugConsole::instance( );
+        console.registerVariable(
+            "gameplay.experimental_chest",
+            "Provisional FreeSynd Chest protection/regeneration, 0/1 (session only)",
+            []
+            {
+                return g_Ctx.experimentalChest( ) ? "1" : "0";
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setExperimentalChest( fs_utl::DebugInteger( value, 0, 1 ) != 0 );
+            } );
+        console.registerVariable(
+            "gameplay.experimental_ipa", "Provisional FreeSynd IPA model, 0/1 (session only)",
+            []
+            {
+                return g_Ctx.experimentalIPA( ) ? "1" : "0";
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setExperimentalIPA( fs_utl::DebugInteger( value, 0, 1 ) != 0 );
+            } );
+        console.registerVariable(
+            "gameplay.agent_observation", "Idle agents watch visible priority targets, 0/1 (session only)",
+            []
+            {
+                return g_Ctx.agentObservation( ) ? "1" : "0";
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setAgentObservation( fs_utl::DebugInteger( value, 0, 1 ) != 0 );
+            } );
+        console.registerVariable(
+            "gameplay.aim_cursor", "Sticky aim cursor until next movement order, 0/1 (session only)",
+            []
+            {
+                return g_Ctx.aimCursor( ) ? "1" : "0";
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setAimCursor( fs_utl::DebugInteger( value, 0, 1 ) != 0 );
+            } );
+        console.registerVariable(
+            "gameplay.cooldown_ring", "Cooldown ring with fade when ready, 0/1 (session only)",
+            []
+            {
+                return g_Ctx.cooldownRing( ) ? "1" : "0";
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setCooldownRing( fs_utl::DebugInteger( value, 0, 1 ) != 0 );
+            } );
+        console.registerVariable(
+            "gameplay.npc_flee_speed", "NPC flee speed 100..500 percent (default 250, session only)",
+            []
+            {
+                return std::to_string( g_Ctx.npcFleeSpeed( ) );
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setNpcFleeSpeed( fs_utl::DebugInteger( value, 100, 500 ) );
+            } );
+        console.registerVariable(
+            "gameplay.flying_bullets", "Fast bullet flight with damage on contact, 0/1 (session only)",
+            []
+            {
+                return g_Ctx.flyingBullets( ) ? "1" : "0";
+            },
+            []( const std::string& value )
+            {
+                g_Ctx.setFlyingBullets( fs_utl::DebugInteger( value, 0, 1 ) != 0 );
+            } );
+        g_Ctx.registerBulletConsole( );
+        console.registerVariable(
+            "video.max_fps", "Frame limit 1..240 FPS (default 30, session only)",
+            [this]
+            {
+                return std::to_string( frameLimiter_.fps( ) );
+            },
+            [this]( const std::string& value )
+            {
+                frameLimiter_.setFps( fs_utl::DebugInteger( value, 1, 240 ) );
+            } );
+        console.registerVariable(
+            "audio.sound_volume", "Sound volume 0..128",
+            [this]
+            {
+                return std::to_string( soundManager_.getVolume( ) );
+            },
+            [this]( const std::string& value )
+            {
+                soundManager_.setVolume( fs_utl::DebugInteger( value, 0, 128 ) );
+            } );
+        console.registerVariable(
+            "audio.music_volume", "Music volume 0..128",
+            [this]
+            {
+                return std::to_string( music_.getVolume( ) );
+            },
+            [this]( const std::string& value )
+            {
+                music_.setVolume( fs_utl::DebugInteger( value, 0, 128 ) );
+            } );
         bool resInit = doInitialize();
         if (resInit) {
             LOG(Log::k_FLG_INFO, "BaseApp", "initialize", ("App initialized with success"))
@@ -175,8 +301,7 @@ void BaseApp::destroy() {
 
     doDestroy();
 
-    // Close log
-    Log::close();
+    // Logger stays alive through resource destructors; the entry point closes it.
 }
 
 void BaseApp::doDestroy() {}
@@ -216,24 +341,50 @@ int BaseApp::run() {
 
     running_ = true;
     uint32_t lasttick = system_->getTicks();
+    frameLimiter_.reset( );
+    auto& telemetry = fs_utl::Telemetry::instance( );
+    telemetry.start( );
     while (running_) {
         uint32_t curtick = system_->getTicks();
         uint32_t diff_ticks = curtick - lasttick;
-        menus_.updtSinceMouseDown(diff_ticks);
-
-        FS_Event fsEvt;
-        while(system_->pumpEvents(fsEvt)) {
-            menus_.handleEvent(fsEvt);
+        {
+            fs_utl::DebugScope logic( fs_utl::Metric::Logic );
+            fs_utl::DebugScope input( fs_utl::Metric::Input );
+            menus_.updtSinceMouseDown( diff_ticks );
+            FS_Event fsEvt;
+            while ( system_->pumpEvents( fsEvt ) )
+            {
+                menus_.handleEvent( fsEvt );
+            }
         }
-        if (diff_ticks < 30) {
-            system_->delay(30 - diff_ticks);
+        if ( !running_ )
+        {
+            break;
+        }
+        const auto delay = frameLimiter_.delayMilliseconds( );
+        if ( delay > 0 )
+        {
+            fs_utl::DebugScope idle( fs_utl::Metric::Idle );
+            // Keep input responsive even with a low console-selected FPS limit.
+            system_->delay( std::min( delay, uint32_t{ 30 } ) );
             continue;
         }
-        system_->clearScreen();
-        menus_.handleTick(diff_ticks);
-        menus_.renderMenu();
+        frameLimiter_.beginFrame( );
+        {
+            fs_utl::DebugScope render( fs_utl::Metric::Render );
+            system_->clearScreen( );
+        }
+        {
+            fs_utl::DebugScope logic( fs_utl::Metric::Logic );
+            menus_.handleTick( diff_ticks );
+        }
+        {
+            fs_utl::DebugScope render( fs_utl::Metric::Render );
+            menus_.renderMenu( );
+        }
         lasttick = curtick;
         system_->updateScreen();
+        telemetry.endFrame( );
     }
 
     return 0;
