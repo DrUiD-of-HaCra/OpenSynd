@@ -2,6 +2,10 @@
 
 **Version 0.9.6** · A FreeSynd 0.9 continuation developed by **DrUiD / HaCra**
 
+[![Download on itch.io](https://druid-of-hacra.github.io/assets/opensynd-itch.svg)](https://druids-cave.itch.io/opensynd) · [Windows x64 ZIP on GitHub](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/download/v0.9.6/OpenSynd-0.9.6-Windows-x64.zip)
+
+Requires your own original Syndicate data. The GOG edition of Syndicate Plus works.
+
 [About](#about) · [Original game data](#original-game-data) · [Build and run](#build-and-run-on-windows) · [Credits](#license-and-credits)
 
 <p align="center">
@@ -338,14 +342,16 @@ American Revolt are not yet verified.
 
 ## Authorship and AI assistance
 
-OpenSynd is created and led by **DrUiD / HaCra**. Its creative
-direction, scope and development decisions are mine.
+OpenSynd is developed by **DrUiD / HaCra**. I set the creative and technical
+direction, decide how the game should feel and design the systems behind it.
+For example, the lighting grew out of my own experiments with grid-based
+algorithms that began around twenty years ago.
 
-The project is developed with AI assistance for programming, analysis
-and other development tasks. AI is a supporting tool: I retain full
-control and decision-making authority over the project, including what
-is implemented and accepted. Responsibility for its direction and
-published changes remains with me.
+I use AI to help implement my designs and algorithms, analyse code and run
+tests. It follows my instructions. I review the results, request changes
+and decide what ships. I retain full control and responsibility for every
+release. I also use AI for writing and promotional artwork. The gameplay
+screenshots and clips come directly from the game.
 
 OpenSynd builds on the work of the FreeSynd team and its contributors.
 Their authorship and copyright notices are preserved in [AUTHORS](AUTHORS)
@@ -353,7 +359,12 @@ and the source headers.
 
 ## Download and run on Windows
 
-- [Download OpenSynd-0.9.6-Windows-x64.zip](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/download/v0.9.6/OpenSynd-0.9.6-Windows-x64.zip) from the [0.9.6 release](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.6).
+Both 0.9.6 downloads contain the same executable. Only the initial settings
+in `user/user.conf` differ, so use the checksum for your download.
+
+- [itch.io](https://druids-cave.itch.io/opensynd) · First launch plays the intro in fullscreen with Scale to Fit. Music volume starts at 90. [itch.io ZIP checksum](https://druid-of-hacra.github.io/assets/opensynd-0.9.6-itch-sha256.txt).
+- [GitHub Windows ZIP](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/download/v0.9.6/OpenSynd-0.9.6-Windows-x64.zip) · Starts in a 2× window with the intro off and music volume at 100. [GitHub checksums](https://github.com/DrUiD-of-HaCra/OpenSynd/releases/tag/v0.9.6).
+
 - Extract the whole ZIP to a writable folder, for example `C:\Games\OpenSynd-0.9.6`.
 - Requires Windows 10/11 x64 and the latest
   [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
